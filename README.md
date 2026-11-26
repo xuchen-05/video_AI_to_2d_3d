@@ -29,4 +29,6 @@ Run `node verify.mjs --http` to generate and inspect a two-scene MP4 and exercis
 
 An operator can enable **Draft script with AI** by configuring `YOUTUBE_AI_API_URL`, `YOUTUBE_AI_MODEL` and, for remote providers, `YOUTUBE_AI_API_KEY` on the server. The topic is sent to the selected provider when the user clicks the draft button. The HTTP test uses a simulated provider. Follow [the pilot checklist](PILOT.md) before offering customer access.
 
-Script splitting uses local rules and visuals use built-in 2D motion graphics. Generative storyboard and shot models, 3D, narrated preview, multiple saved projects, and hosted multi-user operation are outside this release.
+To enable **Generate scene image**, set server-side `YOUTUBE_AI_IMAGE_URL` (the full compatible image-generations URL), `YOUTUBE_AI_IMAGE_MODEL`, and `YOUTUBE_AI_IMAGE_KEY` for a remote provider. The provider must return image bytes in `data[0].b64_json`. The selected scene's prompt is sent only when you click Generate. Review and update the preview before exporting.
+
+Script splitting uses local rules. Scene images are stills with 2D camera motion. Generative video shots, 3D, a fully narrated preview, multiple saved projects, and hosted multi-user operation are outside this release.

@@ -88,6 +88,12 @@
       <textarea id="visual" rows="4" placeholder="Text displayed in this scene."></textarea>
       <label class="field" for="scene-image-input">Scene image</label>
       <input id="scene-image-input" type="file" accept="image/png,image/jpeg,image/webp" disabled>
+      <div id="scene-image-tools" hidden>
+        <label class="field" for="scene-image-prompt">Image prompt</label>
+        <textarea id="scene-image-prompt" rows="3" maxlength="1000" placeholder="Describe the image for this scene."></textarea>
+        <button id="generate-scene-image" class="button secondary" type="button" aria-describedby="scene-image-provider-note" disabled>Generate scene image</button>
+        <p id="scene-image-provider-note" class="metadata">This sends your image prompt to the configured AI provider.</p>
+      </div>
       <img id="scene-image-thumb" class="scene-image-thumb" alt="Selected scene image" hidden>
       <button id="scene-image-remove" class="button text-button" type="button" hidden>Remove image</button>
       <p id="scene-image-status" class="metadata" aria-live="polite">PNG, JPEG, or WebP. Up to 12 MB per file.</p>

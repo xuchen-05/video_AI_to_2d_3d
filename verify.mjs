@@ -31,11 +31,26 @@ try {
   if (process.argv.includes('--http')) {
     const port = '4187';
     const origin = `http://127.0.0.1:${port}`;
+    const imageFixture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0XkAAAAASUVORK5CYII=', 'base64');
+    let imageCalls = 0;
     let providerCalls = 0;
     const provider = createServer(async (request, response) => {
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       const body = JSON.parse(Buffer.concat(chunks));
+      if (request.url === '/v1/images/generations') {
+        imageCalls++;
+        assert.equal(body.model, 'test-image-model');
+        assert.equal(body.prompt, 'A lit rooftop with solar panels');
+        if (imageCalls === 1) {
+          response.writeHead(503).end('Temporary simulated provider failure');
+        } else {
+          response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+            data: [{ b64_json: imageFixture.toString('base64') }],
+          }));
+        }
+        return;
+      }
       providerCalls++;
       assert.equal(body.model, 'test-model');
       assert.equal(body.messages.at(-1).content, 'Solar panels');
@@ -49,6 +64,9 @@ try {
       env: {
         ...process.env, YOUTUBE_AI_PORT: port, YOUTUBE_AI_MODEL: 'test-model', YOUTUBE_AI_API_KEY: '',
         YOUTUBE_AI_API_URL: `http://127.0.0.1:${provider.address().port}/v1/chat/completions`,
+        YOUTUBE_AI_IMAGE_URL: `http://127.0.0.1:${provider.address().port}/v1/images/generations`,
+        YOUTUBE_AI_IMAGE_KEY: 'test-image-key',
+        YOUTUBE_AI_IMAGE_MODEL: 'test-image-model',
       },
       stdio: ['ignore', 'pipe', 'inherit'],
     });
@@ -71,7 +89,7 @@ try {
         assert.ok((await resource.text()).length > 100);
       }
       const capabilities = await fetch(`${origin}/api/capabilities`, { signal: AbortSignal.timeout(3000) });
-      assert.deepEqual(await capabilities.json(), { aiScript: true });
+      assert.deepEqual(await capabilities.json(), { aiScript: true, aiImage: true });
       const script = await fetch(`${origin}/api/script`, {
         method: 'POST', headers: { origin, 'Content-Type': 'application/json' },
         body: JSON.stringify({ topic: 'Solar panels' }), signal: AbortSignal.timeout(3000),
@@ -79,6 +97,21 @@ try {
       assert.equal(script.status, 200);
       assert.deepEqual(await script.json(), { script: 'Sunlight can power buildings.' });
       assert.equal(providerCalls, 1);
+      const requestImage = (prompt) => fetch(`${origin}/api/image`, {
+        method: 'POST', headers: { origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt }), signal: AbortSignal.timeout(3000),
+      });
+      const missingPrompt = await requestImage(' ');
+      assert.equal(missingPrompt.status, 400);
+      assert.equal(imageCalls, 0);
+      const failedImage = await requestImage('A lit rooftop with solar panels');
+      assert.equal(failedImage.status, 502);
+      assert.ok((await failedImage.json()).error);
+      const retriedImage = await requestImage('A lit rooftop with solar panels');
+      if (!retriedImage.ok) assert.fail(`HTTP ${retriedImage.status}: ${await retriedImage.text()}`);
+      assert.equal(retriedImage.headers.get('content-type'), 'image/png');
+      assert.deepEqual(Buffer.from(await retriedImage.arrayBuffer()), imageFixture);
+      assert.equal(imageCalls, 2);
       const voice = await fetch(`${origin}/api/voice`, {
         method: 'POST', headers: { origin, 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: scenes[0].text }), signal: AbortSignal.timeout(30_000),
@@ -94,7 +127,7 @@ try {
       if (!response.ok) assert.fail(`HTTP ${response.status}: ${await response.text()}`);
       assert.equal(response.headers.get('content-type'), 'video/mp4');
       assert.ok((await response.arrayBuffer()).byteLength > 1000);
-      console.log('Verified home page, simulated AI script provider, narration WAV and narrated MP4 over HTTP.');
+      console.log('Verified home page, simulated AI script and image providers (validation, failure and retry), narration WAV and narrated MP4 over HTTP.');
     } finally {
       server.kill();
       provider.close();

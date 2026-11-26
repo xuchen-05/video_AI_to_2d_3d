@@ -62,7 +62,11 @@ import "./renderer.js";
   const imageThumb = byId("scene-image-thumb");
   const removeImage = byId("scene-image-remove");
   const imageStatus = byId("scene-image-status");
+  const imageTools = byId("scene-image-tools");
+  const imagePrompt = byId("scene-image-prompt");
+  const generateImage = byId("generate-scene-image");
   let imageImport = null;
+  let imageRequest = null;
 
   const renderer = window.VideoRenderer;
   const total = (scenes) => scenes.reduce((seconds, scene) => seconds + scene.duration, 0);
@@ -139,6 +143,8 @@ import "./renderer.js";
     const current = isCurrent();
     imageInput.disabled = recording || !project.scenes[selected];
     removeImage.disabled = recording;
+    imagePrompt.disabled = recording || !project.scenes[selected];
+    generateImage.disabled = imagePrompt.disabled || !imagePrompt.value.trim() || Boolean(imageRequest);
     ui.play.disabled = !preview || recording;
     ui.split.disabled = recording || !ui.script.value.trim();
     ui.render.disabled = recording || !project.scenes.length || scriptChanged() || current ||
@@ -182,12 +188,14 @@ import "./renderer.js";
   }
 
   function selectScene(index) {
+    cancelImageRequest();
     imageImport = null;
     imageInput.value = "";
     clearVoice();
     stopPlayback();
     selected = index;
     const scene = project.scenes[selected];
+    imagePrompt.value = (scene?.visual || scene?.text || "").slice(0, 1000);
     showSceneImage(scene);
     if (!scene) {
       for (const field of [ui["scene-number"], ui["scene-title"], ui.narration, ui.visual, ui.duration]) setField(field, "");
@@ -218,6 +226,12 @@ import "./renderer.js";
     imageInput.value = "";
     const scene = project.scenes[selected];
     if (!file || !scene || recording) return;
+    cancelImageRequest();
+    syncButtons();
+    await attachSceneImage(file, scene);
+  }
+
+  async function attachSceneImage(file, scene) {
     const token = {};
     imageImport = token;
     if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 12 * 1024 * 1024) {
@@ -251,6 +265,46 @@ import "./renderer.js";
     } finally {
       bitmap?.close();
       if (imageImport === token) imageImport = null;
+    }
+  }
+
+  function cancelImageRequest() {
+    imageRequest?.abort();
+    imageRequest = null;
+  }
+
+  async function generateSceneImage() {
+    const scene = project.scenes[selected];
+    const prompt = imagePrompt.value.trim();
+    if (!scene || !prompt || recording || imageRequest) return;
+    const request = new AbortController();
+    imageImport = null;
+    imageRequest = request;
+    syncButtons();
+    imageStatus.textContent = "Generating an image for this scene…";
+    try {
+      const response = await fetch("/api/image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt }),
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(100_000)]),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error || "The image provider request failed.");
+      }
+      const image = await response.blob();
+      if (imageRequest !== request || scene !== project.scenes[selected] || recording) return;
+      await attachSceneImage(image, scene);
+    } catch (error) {
+      if (imageRequest === request && !request.signal.aborted) {
+        imageStatus.textContent = `Could not generate an image: ${error.message} Try again.`;
+      }
+    } finally {
+      if (imageRequest === request) {
+        imageRequest = null;
+        syncButtons();
+      }
     }
   }
 
@@ -291,6 +345,11 @@ import "./renderer.js";
     const duration = Number(ui.duration.value);
     const text = ui.narration.value.trim();
     if (!scene) return;
+    if (imageRequest) {
+      cancelImageRequest();
+      imageImport = null;
+      showSceneImage(scene);
+    }
     if (text !== scene.text) clearVoice();
     const title = fieldValue(ui["scene-title"]) ? ui["scene-title"].value.trim() : "";
     Object.assign(scene, {
@@ -514,9 +573,19 @@ import "./renderer.js";
   ui.play.addEventListener("click", togglePlayback);
   ui.render.addEventListener("click", generatePreview);
   imageInput.addEventListener("change", importSceneImage);
+  imagePrompt.addEventListener("input", () => {
+    if (imageRequest) {
+      cancelImageRequest();
+      imageImport = null;
+      showSceneImage(project.scenes[selected]);
+    }
+    syncButtons();
+  });
+  generateImage.addEventListener("click", generateSceneImage);
   removeImage.addEventListener("click", () => {
     const scene = project.scenes[selected];
     if (!scene || recording) return;
+    cancelImageRequest();
     imageImport = null;
     delete scene.image;
     showSceneImage(scene);
@@ -574,8 +643,9 @@ import "./renderer.js";
     }
   });
 
-  fetch("/api/capabilities").then((response) => response.json()).then(({ aiScript }) => {
+  fetch("/api/capabilities").then((response) => response.json()).then(({ aiScript, aiImage }) => {
     topicTools.hidden = !aiScript;
+    imageTools.hidden = !aiImage;
   }).catch(() => {});
   ui.timeline?.addEventListener("input", () => {
     if (!preview) return;

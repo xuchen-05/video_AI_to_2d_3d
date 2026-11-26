@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createMp4, getNarration, readExportPayload } from './export.mjs';
 import { generateScript, isAiScriptConfigured } from './ai-script.mjs';
+import { generateImage, isAiImageConfigured } from './ai-image.mjs';
 
 const port = Number(process.env.YOUTUBE_AI_PORT || 4173);
 const openOnStart = process.argv.includes('--open');
@@ -10,12 +11,52 @@ const allowedHosts = new Set();
 const maxUpload = 80 * 1024 * 1024;
 let exporting = false;
 let drafting = false;
+let generatingImage = false;
 let previewingVoice = false;
 
 function sendJson(response, status, data) {
   response.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
   }).end(JSON.stringify(data));
+}
+
+async function renderSceneImage(request, response) {
+  if (request.headers.origin !== `http://${request.headers.host}` ||
+      request.headers['content-type'] !== 'application/json') {
+    return sendJson(response, 403, { error: 'Use the local workbench to generate an image.' });
+  }
+  if (!isAiImageConfigured()) return sendJson(response, 503, { error: 'AI image generation is not configured.' });
+  if (generatingImage) return sendJson(response, 409, { error: 'An image is already being generated.' });
+  generatingImage = true;
+  try {
+    let size = 0;
+    const chunks = [];
+    for await (const chunk of request) {
+      size += chunk.length;
+      if (size > 8192) return sendJson(response, 413, { error: 'Image prompt is too large.' });
+      chunks.push(chunk);
+    }
+    let prompt;
+    try {
+      prompt = JSON.parse(Buffer.concat(chunks).toString('utf8'))?.prompt;
+    } catch {
+      return sendJson(response, 400, { error: 'Invalid image request.' });
+    }
+    if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 1000) {
+      return sendJson(response, 400, { error: 'Enter a scene description of 1–1,000 characters.' });
+    }
+    const { image, contentType } = await generateImage(prompt.trim());
+    response.writeHead(200, {
+      'Content-Type': contentType, 'Content-Length': image.length, 'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    }).end(image);
+  } catch {
+    if (!response.destroyed && !response.headersSent) {
+      sendJson(response, 502, { error: 'The configured provider could not generate this image. Retry or attach a local image.' });
+    }
+  } finally {
+    generatingImage = false;
+  }
 }
 
 async function draftScript(request, response) {
@@ -143,11 +184,15 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (request.method === 'GET' && request.url === '/api/capabilities') {
-    sendJson(response, 200, { aiScript: isAiScriptConfigured() });
+    sendJson(response, 200, { aiScript: isAiScriptConfigured(), aiImage: isAiImageConfigured() });
     return;
   }
   if (request.method === 'POST' && request.url === '/api/script') {
     await draftScript(request, response);
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/image') {
+    await renderSceneImage(request, response);
     return;
   }
   if (request.method === 'POST' && request.url === '/api/voice') {
