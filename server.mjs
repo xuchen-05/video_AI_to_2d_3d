@@ -5,8 +5,8 @@ import { createMp4, readExportPayload } from './export.mjs';
 import { generateScript, isAiScriptConfigured } from './ai-script.mjs';
 
 const port = Number(process.env.YOUTUBE_AI_PORT || 4173);
-const address = `127.0.0.1:${port}`;
-const allowedHosts = new Set([address, `localhost:${port}`]);
+const openOnStart = process.argv.includes('--open');
+const allowedHosts = new Set();
 const maxUpload = 80 * 1024 * 1024;
 let exporting = false;
 let drafting = false;
@@ -146,9 +146,13 @@ const server = createServer(async (request, response) => {
   }
 });
 
-server.listen(port, '127.0.0.1', () => {
+server.on('listening', () => {
+  const activePort = server.address().port;
+  const address = `127.0.0.1:${activePort}`;
+  allowedHosts.add(address);
+  allowedHosts.add(`localhost:${activePort}`);
   console.log(`YouTube AI workbench: http://${address}`);
-  if (process.argv.includes('--open') && process.platform === 'win32') {
+  if (openOnStart && process.platform === 'win32') {
     execFile('explorer.exe', [`http://${address}/`], { windowsHide: true }, (error) => {
       if (error && error.code === 'ENOENT') console.error(`Open http://${address}/ in your browser.`);
     });
@@ -157,9 +161,15 @@ server.listen(port, '127.0.0.1', () => {
 
 server.on('error', (error) => {
   if (error.code === 'EADDRINUSE') {
+    if (openOnStart) {
+      console.log(`Port ${port} is occupied. Starting Studio on a free local port.`);
+      server.listen(0, '127.0.0.1');
+      return;
+    }
     console.error(`Port ${port} is already in use. Close the existing Studio window or set YOUTUBE_AI_PORT to another port.`);
   } else {
     console.error(error.message);
   }
   process.exitCode = 1;
 });
+server.listen(port, '127.0.0.1');
