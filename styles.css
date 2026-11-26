@@ -129,6 +129,15 @@ canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; }
 .scene-image-thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; margin-top: 8px; }
 .project-library { margin-bottom: 22px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
 .project-library .pane-header { margin-bottom: 6px; }
+.reference-panel { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.reference-panel summary { padding: 8px 10px; color: var(--muted); font-weight: 650; cursor: pointer; }
+.reference-panel[open] { padding: 0 10px 9px; }
+.reference-panel[open] summary { padding-inline: 0; color: var(--ink); }
+.reference-panel .field { margin-top: 8px; }
+.reference-panel a { display: inline-block; margin-top: 5px; color: var(--accent); font-size: 12px; }
+.reference-panel input[type="file"] { font-size: 12px; }
+.reference-panel p { margin: 7px 0 0; }
+#reference-status:empty { display: none; }
 @media (min-width: 681px) {
   .left-pane { display: flex; flex-direction: column; }
   .project-library { order: -2; }

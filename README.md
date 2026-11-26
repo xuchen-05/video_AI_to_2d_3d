@@ -35,4 +35,6 @@ To enable **Generate scene image**, set server-side `YOUTUBE_AI_IMAGE_URL` (the 
 
 Projects and the active selection are scoped to the same browser profile and localhost URL, including its port. Reopen at the same address to see them. The first project-library session can import the previous single draft from that same address. Browser storage has a shared size limit.
 
+To adapt a video, open the reference section, save a YouTube video link and import an SRT or WebVTT file you have permission to use. Review the resulting narration before generating a preview. The link is stored as a reference and does not fetch the video or captions. Subtitle timestamps are used to parse the file; scene duration is estimated from narration.
+
 Script splitting uses local rules. Scene images are stills with 2D camera motion. Generative video shots, 3D, a fully narrated preview, and hosted multi-user operation are outside this release.

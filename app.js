@@ -1,6 +1,7 @@
 import "./renderer.js";
 import { createProjectLibrary } from "./project-library.js";
 import { createMoonSample } from "./moon-sample.js";
+import { normalizeYoutubeUrl, subtitlesToScript } from "./reference-input.js";
 
 (() => {
   "use strict";
@@ -53,6 +54,11 @@ import { createMoonSample } from "./moon-sample.js";
   const projectList = byId("project-list");
   const newProject = byId("new-project");
   const saveExample = byId("save-example");
+  const referenceInput = byId("youtube-reference");
+  const referenceLink = byId("reference-link");
+  const subtitleFile = byId("subtitle-file");
+  const referenceStatus = byId("reference-status");
+  const presenterExample = byId("presenter-example");
   const imageInput = byId("scene-image-input");
   const imageThumb = byId("scene-image-thumb");
   const removeImage = byId("scene-image-remove");
@@ -148,6 +154,7 @@ import { createMoonSample } from "./moon-sample.js";
 
   function syncButtons() {
     const current = isCurrent();
+    presenterExample.disabled = recording || Boolean(personalProject);
     projectList.disabled = recording || Boolean(personalProject);
     newProject.disabled = recording || Boolean(personalProject);
     saveExample.disabled = recording;
@@ -569,6 +576,7 @@ import { createMoonSample } from "./moon-sample.js";
     ui.sample.textContent = personalProject ? "Return to my project" : "Try an example";
     setField(ui["project-name"], project.name);
     ui.script.value = project.scriptDraft ?? project.script;
+    showReference();
     ui.style.value = project.style;
     playbackTime = 0;
     const index = Math.max(0, Math.min(project.lastScene ?? 0, project.scenes.length - 1));
@@ -577,6 +585,60 @@ import { createMoonSample } from "./moon-sample.js";
     else if (!personalProject) say("");
     refreshProjectList();
   }
+
+  function showReference() {
+    referenceInput.value = project.youtubeReference ?? "";
+    referenceStatus.textContent = "";
+    showReferenceLink();
+  }
+
+  function showReferenceLink() {
+    referenceLink.hidden = !project.youtubeReference;
+    if (project.youtubeReference) referenceLink.href = project.youtubeReference;
+    else referenceLink.removeAttribute("href");
+  }
+
+  function saveReference() {
+    try {
+      const value = referenceInput.value.trim();
+      project.youtubeReference = value ? normalizeYoutubeUrl(value) : "";
+      referenceInput.value = project.youtubeReference;
+      showReferenceLink();
+      if (save()) referenceStatus.textContent = value ? "Reference saved. Add subtitles or an original script to continue." : "";
+    } catch (error) {
+      referenceStatus.textContent = error.message;
+    }
+  }
+
+  byId("save-reference").addEventListener("click", saveReference);
+  referenceInput.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    saveReference();
+  });
+
+  subtitleFile.addEventListener("change", async () => {
+    const file = subtitleFile.files[0];
+    subtitleFile.value = "";
+    if (!file) return;
+    const currentProject = project;
+    const previousScript = ui.script.value;
+    try {
+      if (!/\.(srt|vtt)$/i.test(file.name) || file.size > 512_000) {
+        throw new Error("Choose an SRT or WebVTT file under 512 KB.");
+      }
+      const script = subtitlesToScript(await file.text());
+      if (project !== currentProject || previousScript !== ui.script.value) return;
+      if (previousScript.trim() && !window.confirm("Replace the narration draft with the imported subtitles? The storyboard will stay until you generate a new preview.")) return;
+      ui.script.value = script;
+      project.scriptDraft = script;
+      markDraft();
+      referenceStatus.textContent = "Subtitles imported. Review and edit the narration before generating a preview.";
+      ui.script.focus();
+    } catch (error) {
+      if (project === currentProject) referenceStatus.textContent = error.message;
+    }
+  });
 
   projectList.addEventListener("change", () => {
     const nextId = projectList.value;
@@ -638,6 +700,22 @@ import { createMoonSample } from "./moon-sample.js";
       setField(ui["save-status"], "Example · changes are temporary");
       generatePreview();
     }
+  });
+  presenterExample.addEventListener("click", () => {
+    if (recording || personalProject) return;
+    const script = [
+      "Hi, I am Alex. Today we will see how sunlight becomes electricity.",
+      "Solar cells generate power when light reaches their surface.",
+      "A battery can store extra electricity for when the sun goes down.",
+    ].join("\n\n");
+    personalProject = project;
+    project = {
+      ...emptyProject(), name: "Alex · Presenter example", script,
+      scenes: splitScript(script).map((scene) => ({ ...scene, image: "./character-fixture.svg" })),
+    };
+    displayProject();
+    setField(ui["save-status"], "Example · changes are temporary");
+    generatePreview();
   });
   ui.up?.addEventListener("click", () => moveScene(-1));
   ui.down?.addEventListener("click", () => moveScene(1));
@@ -736,6 +814,7 @@ import { createMoonSample } from "./moon-sample.js";
     }
   } else {
     selectScene(0);
+    showReference();
     refreshProjectList();
     say(renderer ? "" : "The preview renderer could not be loaded.");
   }

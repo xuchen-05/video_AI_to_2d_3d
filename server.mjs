@@ -178,6 +178,8 @@ const assets = new Map([
   ['/renderer.js', ['renderer.js', 'text/javascript; charset=utf-8']],
   ['/project-library.js', ['project-library.js', 'text/javascript; charset=utf-8']],
   ['/moon-sample.js', ['moon-sample.js', 'text/javascript; charset=utf-8']],
+  ['/reference-input.js', ['reference-input.js', 'text/javascript; charset=utf-8']],
+  ['/character-fixture.svg', ['character-fixture.svg', 'image/svg+xml']],
 ]);
 
 const server = createServer(async (request, response) => {
