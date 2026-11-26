@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
-import { createMp4, readExportPayload } from './export.mjs';
+import { createMp4, getNarration, readExportPayload } from './export.mjs';
 import { generateScript, isAiScriptConfigured } from './ai-script.mjs';
 
 const port = Number(process.env.YOUTUBE_AI_PORT || 4173);
@@ -10,6 +10,7 @@ const allowedHosts = new Set();
 const maxUpload = 80 * 1024 * 1024;
 let exporting = false;
 let drafting = false;
+let previewingVoice = false;
 
 function sendJson(response, status, data) {
   response.writeHead(status, {
@@ -48,6 +49,40 @@ async function draftScript(request, response) {
     if (!response.destroyed) sendJson(response, 502, { error: 'The configured AI provider could not generate a script.' });
   } finally {
     drafting = false;
+  }
+}
+
+async function previewVoice(request, response) {
+  if (request.headers.origin !== `http://${request.headers.host}` ||
+      request.headers['content-type'] !== 'application/json') {
+    return sendJson(response, 403, { error: 'Use the local workbench to preview narration.' });
+  }
+  if (previewingVoice) return sendJson(response, 409, { error: 'A voice preview is already running.' });
+  previewingVoice = true;
+  try {
+    let size = 0;
+    const chunks = [];
+    for await (const chunk of request) {
+      size += chunk.length;
+      if (size > 20_000) return sendJson(response, 413, { error: 'Narration request is too large.' });
+      chunks.push(chunk);
+    }
+    let text;
+    try {
+      text = JSON.parse(Buffer.concat(chunks).toString('utf8'))?.text?.trim();
+    } catch {
+      return sendJson(response, 400, { error: 'Invalid narration request.' });
+    }
+    if (!text || text.length > 2500) return sendJson(response, 400, { error: 'Enter 1–2,500 characters of narration.' });
+    const { audio, duration } = await getNarration(text);
+    response.writeHead(200, {
+      'Content-Type': 'audio/wav', 'Content-Length': audio.length, 'Cache-Control': 'no-store',
+      'X-Narration-Duration': duration.toFixed(3),
+    }).end(audio);
+  } catch {
+    if (!response.destroyed) sendJson(response, 500, { error: 'Voice preview failed. Check the Windows English voice and retry.' });
+  } finally {
+    previewingVoice = false;
   }
 }
 
@@ -113,6 +148,10 @@ const server = createServer(async (request, response) => {
   }
   if (request.method === 'POST' && request.url === '/api/script') {
     await draftScript(request, response);
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/voice') {
+    await previewVoice(request, response);
     return;
   }
   if (request.method === 'POST' && request.url === '/api/export') {

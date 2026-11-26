@@ -8,6 +8,40 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const commandOptions = { windowsHide: true, timeout: 180_000, maxBuffer: 1024 * 1024 };
 const voiceScript = fileURLToPath(new URL('./voice.ps1', import.meta.url));
+const narrationCache = new Map();
+
+export async function getNarration(text) {
+  const existing = narrationCache.get(text);
+  if (existing) return existing;
+  const task = synthesizeNarration(text);
+  if (narrationCache.size >= 30) narrationCache.delete(narrationCache.keys().next().value);
+  narrationCache.set(text, task);
+  try {
+    return await task;
+  } catch (error) {
+    if (narrationCache.get(text) === task) narrationCache.delete(text);
+    throw error;
+  }
+}
+
+async function synthesizeNarration(text) {
+  const directory = await mkdtemp(join(tmpdir(), 'youtube-ai-voice-'));
+  const metadata = join(directory, 'scenes.json');
+  const output = join(directory, 'voice-0.wav');
+  try {
+    await writeFile(metadata, JSON.stringify([{ text }]));
+    await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', voiceScript, directory], commandOptions);
+    const { stdout } = await run('ffprobe', [
+      '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', output,
+    ], commandOptions);
+    const duration = Number(stdout.trim());
+    if (!Number.isFinite(duration) || duration <= 0) throw new Error('Narration duration unavailable.');
+    return { audio: await readFile(output), duration };
+  } finally {
+    await Promise.all([metadata, output].map((file) => rm(file, { force: true })));
+    await rmdir(directory);
+  }
+}
 
 export function readExportPayload(body) {
   const magic = Buffer.from([0x1a, 0x45, 0xdf, 0xa3]);
@@ -44,21 +78,14 @@ export async function createMp4({ scenes, video }) {
   try {
     const source = join(directory, 'input.webm');
     const output = join(directory, 'output.mp4');
-    await Promise.all([
-      writeFile(source, video),
-      writeFile(join(directory, 'scenes.json'), JSON.stringify(scenes)),
-    ]);
-    await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', voiceScript, directory], commandOptions);
-
+    await writeFile(source, video);
     const files = scenes.map((_, index) => join(directory, `voice-${index}.wav`));
-    const lengths = await Promise.all(files.map(async (file) => {
-      const { stdout } = await run('ffprobe', [
-        '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file,
-      ], commandOptions);
-      const duration = Number(stdout.trim());
-      if (!Number.isFinite(duration) || duration <= 0) throw new Error('Narration audio could not be measured.');
-      return duration;
-    }));
+    const lengths = [];
+    for (const [index, scene] of scenes.entries()) {
+      const narration = await getNarration(scene.text);
+      await writeFile(files[index], narration.audio);
+      lengths.push(narration.duration);
+    }
 
     const audioFilters = scenes.map((scene, index) => {
       const duration = scene.duration.toFixed(3);
@@ -81,7 +108,7 @@ export async function createMp4({ scenes, video }) {
     ], commandOptions);
     return await readFile(output);
   } finally {
-    const files = ['input.webm', 'output.mp4', 'scenes.json', ...scenes.map((_, index) => `voice-${index}.wav`)];
+    const files = ['input.webm', 'output.mp4', ...scenes.map((_, index) => `voice-${index}.wav`)];
     await Promise.all(files.map((file) => rm(join(directory, file), { force: true })));
     await rmdir(directory);
   }

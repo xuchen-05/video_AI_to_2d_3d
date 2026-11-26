@@ -52,6 +52,12 @@ import "./renderer.js";
   let frame = 0;
   let playbackTime = 0;
   let playbackStart = 0;
+  let voiceRequest = null;
+  let voiceUrl = null;
+  let voiceDuration = null;
+  const voiceButton = byId("preview-voice");
+  const voiceAudio = byId("voice-audio");
+  const fitNarration = byId("fit-narration");
 
   const renderer = window.VideoRenderer;
   const total = (scenes) => scenes.reduce((seconds, scene) => seconds + scene.duration, 0);
@@ -132,6 +138,10 @@ import "./renderer.js";
       !project.scenes.every(validScene);
     ui["export-video"].disabled = recording || !current;
     ui["export-srt"].disabled = recording || !current;
+    voiceButton.disabled = recording || Boolean(voiceRequest) || !project.scenes[selected]?.text.trim();
+    fitNarration.disabled = recording || scriptChanged() || project.scenes.some(
+      (scene, index) => index !== selected && !validScene(scene),
+    );
     ui["preview-empty"].hidden = Boolean(preview);
     ui["preview-version"].textContent = preview && !current ? "Previous preview" : "16:9 · 720p";
     for (const field of [ui["scene-title"], ui.narration, ui.visual, ui.duration]) {
@@ -165,6 +175,7 @@ import "./renderer.js";
   }
 
   function selectScene(index) {
+    clearVoice();
     stopPlayback();
     selected = index;
     const scene = project.scenes[selected];
@@ -221,6 +232,7 @@ import "./renderer.js";
     const duration = Number(ui.duration.value);
     const text = ui.narration.value.trim();
     if (!scene) return;
+    if (text !== scene.text) clearVoice();
     const title = fieldValue(ui["scene-title"]) ? ui["scene-title"].value.trim() : "";
     Object.assign(scene, {
       title, text, visual: ui.visual.value.trim(),
@@ -237,6 +249,56 @@ import "./renderer.js";
     [project.scenes[selected], project.scenes[target]] = [project.scenes[target], project.scenes[selected]];
     markDraft();
     selectScene(target);
+  }
+
+  function clearVoice() {
+    voiceRequest?.abort();
+    voiceRequest = null;
+    voiceAudio.pause();
+    voiceAudio.removeAttribute("src");
+    if (voiceUrl) URL.revokeObjectURL(voiceUrl);
+    voiceUrl = null;
+    voiceDuration = null;
+    voiceAudio.hidden = true;
+    fitNarration.hidden = true;
+  }
+
+  async function previewVoice() {
+    const scene = project.scenes[selected];
+    if (!scene?.text.trim() || recording) return;
+    clearVoice();
+    const controller = new AbortController();
+    voiceRequest = controller;
+    syncButtons();
+    say("Preparing this scene’s narration…");
+    try {
+      const response = await fetch("/api/voice", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: scene.text }),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45_000)]),
+      });
+      if (!response.ok) throw new Error((await response.json()).error);
+      const duration = Number(response.headers.get("X-Narration-Duration"));
+      const audio = await response.blob();
+      if (voiceRequest !== controller) return;
+      if (!Number.isFinite(duration) || duration <= 0) throw new Error("Narration duration unavailable.");
+      voiceDuration = Math.max(1, Math.ceil(duration / 0.96 * 10) / 10);
+      voiceUrl = URL.createObjectURL(audio);
+      voiceAudio.src = voiceUrl;
+      voiceAudio.hidden = false;
+      fitNarration.hidden = voiceDuration > 60;
+      fitNarration.textContent = `Fit scene to voice · ${voiceDuration}s`;
+      syncButtons();
+      say(voiceDuration > 60 ? "Voice ready. Split this narration to fit the 60-second scene limit." :
+        "Voice ready. Play it here or fit this scene to its narration.");
+    } catch (error) {
+      if (voiceRequest === controller) say(`Could not preview voice: ${error.message}`);
+    } finally {
+      if (voiceRequest === controller) {
+        voiceRequest = null;
+        syncButtons();
+      }
+    }
   }
 
   function tick(timestamp) {
@@ -392,6 +454,16 @@ import "./renderer.js";
   }
   ui.play.addEventListener("click", togglePlayback);
   ui.render.addEventListener("click", generatePreview);
+  voiceButton.addEventListener("click", previewVoice);
+  fitNarration.addEventListener("click", () => {
+    if (!voiceDuration || voiceDuration > 60 || fitNarration.disabled) return;
+    ui.duration.value = voiceDuration;
+    saveScene();
+    generatePreview();
+    playbackTime = total(project.scenes.slice(0, selected));
+    drawAt(preview, playbackTime);
+    say("Scene fitted to its narration. Later scenes and subtitles have been retimed.");
+  });
   ui["export-srt"].addEventListener("click", exportSrt);
   ui["export-video"].addEventListener("click", exportVideo);
   const topicTools = byId("topic-tools");

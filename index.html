@@ -81,6 +81,9 @@
       <input id="scene-title" maxlength="100" placeholder="Scene title">
       <label class="field" for="narration">Narration</label>
       <textarea id="narration" rows="5" placeholder="Select a scene to edit its narration."></textarea>
+      <button class="button secondary" id="preview-voice" type="button" disabled>Preview voice</button>
+      <audio id="voice-audio" controls hidden aria-label="Scene narration" style="width:100%"></audio>
+      <button class="button text-button" id="fit-narration" type="button" hidden></button>
       <label class="field" for="visual">On-screen text</label>
       <textarea id="visual" rows="4" placeholder="Text displayed in this scene."></textarea>
       <label class="field" for="duration">Duration · seconds</label>

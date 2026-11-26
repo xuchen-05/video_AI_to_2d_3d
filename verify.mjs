@@ -79,6 +79,14 @@ try {
       assert.equal(script.status, 200);
       assert.deepEqual(await script.json(), { script: 'Sunlight can power buildings.' });
       assert.equal(providerCalls, 1);
+      const voice = await fetch(`${origin}/api/voice`, {
+        method: 'POST', headers: { origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: scenes[0].text }), signal: AbortSignal.timeout(30_000),
+      });
+      if (!voice.ok) assert.fail(`HTTP ${voice.status}: ${await voice.text()}`);
+      assert.equal(voice.headers.get('content-type'), 'audio/wav');
+      assert.ok(Number(voice.headers.get('x-narration-duration')) > 0);
+      assert.equal(Buffer.from(await voice.arrayBuffer()).subarray(0, 4).toString(), 'RIFF');
       const response = await fetch(`${origin}/api/export`, {
         method: 'POST', headers: { origin, 'Content-Type': 'application/octet-stream' },
         body: payload, signal: AbortSignal.timeout(30_000),
@@ -86,7 +94,7 @@ try {
       if (!response.ok) assert.fail(`HTTP ${response.status}: ${await response.text()}`);
       assert.equal(response.headers.get('content-type'), 'video/mp4');
       assert.ok((await response.arrayBuffer()).byteLength > 1000);
-      console.log('Verified home page, simulated AI script provider and narrated MP4 export over HTTP.');
+      console.log('Verified home page, simulated AI script provider, narration WAV and narrated MP4 over HTTP.');
     } finally {
       server.kill();
       provider.close();
