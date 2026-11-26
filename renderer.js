@@ -200,8 +200,39 @@
     }
   }
 
-  function render({ scenes, style, onProgress }) {
-    return exportVideo(scenes, style, onProgress);
+  const clips = new Map();
+  const maxClipBytes = 64 * 1024 * 1024;
+  let cachedBytes = 0;
+
+  async function render({ scenes, style, onProgress = () => {}, onScene = () => {} }) {
+    const result = [];
+    for (const [index, scene] of scenes.entries()) {
+      const key = JSON.stringify([style, scene]);
+      let clip = clips.get(key);
+      onScene({ index, count: scenes.length, reused: Boolean(clip) });
+      if (clip) {
+        clips.delete(key);
+        clips.set(key, clip);
+      } else {
+        try {
+          clip = await exportVideo([scene], style, (fraction) => onProgress((index + fraction) / scenes.length));
+        } catch (error) {
+          throw new Error(`Scene ${index + 1}: ${error.message} Earlier successful scenes are cached for retry.`);
+        }
+        if (clip.size <= maxClipBytes) {
+          while (cachedBytes + clip.size > maxClipBytes || clips.size >= 45) {
+            const oldest = clips.keys().next().value;
+            cachedBytes -= clips.get(oldest).size;
+            clips.delete(oldest);
+          }
+          clips.set(key, clip);
+          cachedBytes += clip.size;
+        }
+      }
+      result.push(clip);
+      onProgress((index + 1) / scenes.length);
+    }
+    return result;
   }
 
   window.VideoRenderer = { draw, exportVideo, render };

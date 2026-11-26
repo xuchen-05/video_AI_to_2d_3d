@@ -501,8 +501,14 @@ import "./renderer.js";
     };
     progress(0);
     try {
-      const video = await renderer.render({ ...snapshot, onProgress: progress });
-      const metadata = new TextEncoder().encode(JSON.stringify(snapshot.scenes.map(({ text, duration }) => ({ text, duration }))));
+      let reused = 0;
+      const clips = await renderer.render({
+        ...snapshot, onProgress: progress, onScene: (event) => { if (event.reused) reused++; },
+      });
+      const metadata = new TextEncoder().encode(JSON.stringify({
+        scenes: snapshot.scenes.map(({ text, duration }) => ({ text, duration })),
+        clipSizes: clips.map((clip) => clip.size),
+      }));
       const length = new DataView(new ArrayBuffer(4));
       length.setUint32(0, metadata.byteLength);
       say("Adding narration and encoding MP4…");
@@ -510,11 +516,12 @@ import "./renderer.js";
       const response = await fetch("/api/export", {
         method: "POST",
         headers: { "Content-Type": "application/octet-stream" },
-        body: new Blob([length.buffer, metadata, video]),
+        body: new Blob([length.buffer, metadata, ...clips]),
       });
       if (!response.ok) throw new Error(await response.text());
       download(await response.blob(), "mp4");
-      say(isCurrent() ? "MP4 with narration exported" : "Previous preview exported · current draft has changes");
+      const cacheSummary = `Reused ${reused} of ${clips.length} scene clips.`;
+      say(isCurrent() ? `MP4 with narration exported. ${cacheSummary}` : `Previous preview exported. ${cacheSummary}`);
     } catch (error) {
       say(`Could not export video: ${error.message}`);
     } finally {

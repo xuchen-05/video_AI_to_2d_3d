@@ -19,7 +19,14 @@ try {
   const prefix = Buffer.alloc(4);
   prefix.writeUInt32BE(metadata.length);
   const payload = Buffer.concat([prefix, metadata, await readFile(input)]);
+  const fixture = await readFile(input);
+  const segmentedMetadata = Buffer.from(JSON.stringify({ scenes, clipSizes: [fixture.length, fixture.length] }));
+  const segmentedPrefix = Buffer.alloc(4);
+  segmentedPrefix.writeUInt32BE(segmentedMetadata.length);
+  const segmentedPayload = Buffer.concat([segmentedPrefix, segmentedMetadata, fixture, fixture]);
   assert.throws(() => readExportPayload(Buffer.alloc(8)));
+  assert.throws(() => readExportPayload(segmentedPayload.subarray(0, -1)));
+  assert.equal(readExportPayload(segmentedPayload).clips.length, 2);
   const result = await createMp4(readExportPayload(payload));
   await writeFile(output, result);
   const { stdout } = await run('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', output]);
@@ -122,11 +129,15 @@ try {
       assert.equal(Buffer.from(await voice.arrayBuffer()).subarray(0, 4).toString(), 'RIFF');
       const response = await fetch(`${origin}/api/export`, {
         method: 'POST', headers: { origin, 'Content-Type': 'application/octet-stream' },
-        body: payload, signal: AbortSignal.timeout(30_000),
+        body: segmentedPayload, signal: AbortSignal.timeout(30_000),
       });
       if (!response.ok) assert.fail(`HTTP ${response.status}: ${await response.text()}`);
       assert.equal(response.headers.get('content-type'), 'video/mp4');
-      assert.ok((await response.arrayBuffer()).byteLength > 1000);
+      const assembled = Buffer.from(await response.arrayBuffer());
+      assert.ok(assembled.length > 1000);
+      await writeFile(output, assembled);
+      const { stdout: assembledProbe } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', output]);
+      assert.ok(Math.abs(Number(assembledProbe.trim()) - 4) < 0.15);
       console.log('Verified home page, simulated AI script and image providers (validation, failure and retry), narration WAV and narrated MP4 over HTTP.');
     } finally {
       server.kill();

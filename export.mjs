@@ -50,7 +50,8 @@ export function readExportPayload(body) {
   if (size === 0 || size > 128_000 || !body.subarray(4 + size, 8 + size).equals(magic)) {
     throw new Error('Invalid scene data or WebM recording.');
   }
-  const scenes = JSON.parse(body.toString('utf8', 4, 4 + size));
+  const metadata = JSON.parse(body.toString('utf8', 4, 4 + size));
+  const scenes = Array.isArray(metadata) ? metadata : metadata?.scenes;
   if (!Array.isArray(scenes) || scenes.length < 1 || scenes.length > 30 ||
       scenes.some((scene) => !scene || typeof scene.text !== 'string' ||
         !scene.text.trim() || scene.text.length > 2500 || !Number.isFinite(scene.duration) ||
@@ -60,7 +61,19 @@ export function readExportPayload(body) {
   if (scenes.reduce((total, scene) => total + scene.duration, 0) > 300) {
     throw new Error('Exports are limited to five minutes.');
   }
-  return { scenes, video: body.subarray(4 + size) };
+  let offset = 4 + size;
+  if (Array.isArray(metadata)) return { scenes, video: body.subarray(offset) };
+  const { clipSizes } = metadata;
+  if (!Array.isArray(clipSizes) || clipSizes.length !== scenes.length) throw new Error('Missing scene clips.');
+  const clips = clipSizes.map((length) => {
+    if (!Number.isSafeInteger(length) || length < 4 || length > body.length - offset ||
+        !body.subarray(offset, offset + 4).equals(magic)) throw new Error('Invalid scene clip.');
+    const clip = body.subarray(offset, offset + length);
+    offset += length;
+    return clip;
+  });
+  if (offset !== body.length) throw new Error('Unexpected trailing scene data.');
+  return { scenes, clips };
 }
 
 function tempoFilters(speed) {
@@ -73,12 +86,12 @@ function tempoFilters(speed) {
   return filters;
 }
 
-export async function createMp4({ scenes, video }) {
+export async function createMp4({ scenes, video, clips }) {
   const directory = await mkdtemp(join(tmpdir(), 'youtube-ai-'));
+  const inputs = (clips ?? [video]).map((_, index) => join(directory, `input-${index}.webm`));
   try {
-    const source = join(directory, 'input.webm');
     const output = join(directory, 'output.mp4');
-    await writeFile(source, video);
+    await Promise.all(inputs.map((file, index) => writeFile(file, clips?.[index] ?? video)));
     const files = scenes.map((_, index) => join(directory, `voice-${index}.wav`));
     const lengths = [];
     for (const [index, scene] of scenes.entries()) {
@@ -94,22 +107,29 @@ export async function createMp4({ scenes, video }) {
         ...tempoFilters(lengths[index] / (scene.duration * 0.96)),
         'apad', `atrim=duration=${duration}`, 'asetpts=PTS-STARTPTS',
       ];
-      return `[${index + 1}:a]${filters.join(',')}[a${index}]`;
+      return `[${index + inputs.length}:a]${filters.join(',')}[a${index}]`;
     });
     const tracks = scenes.map((_, index) => `[a${index}]`).join('');
     audioFilters.push(`${tracks}concat=n=${scenes.length}:v=0:a=1[audio]`);
+    const videoFilters = clips ? scenes.map((scene, index) => (
+      `[${index}:v]setpts=PTS-STARTPTS,fps=30,tpad=stop_mode=clone:stop_duration=${scene.duration},trim=duration=${scene.duration},setpts=PTS-STARTPTS,setsar=1,format=yuv420p[v${index}]`
+    )) : [];
+    if (clips) {
+      videoFilters.push(`${scenes.map((_, index) => `[v${index}]`).join('')}concat=n=${scenes.length}:v=1:a=0[video]`);
+    }
     const duration = scenes.reduce((total, scene) => total + scene.duration, 0).toFixed(3);
     await run('ffmpeg', [
-      '-hide_banner', '-loglevel', 'error', '-threads', '2', '-i', source,
-      ...files.flatMap((file) => ['-i', file]), '-filter_complex', audioFilters.join(';'),
-      '-map', '0:v:0', '-map', '[audio]', '-vf', 'tpad=stop_mode=clone:stop_duration=1',
+      '-hide_banner', '-loglevel', 'error', ...inputs.flatMap((file) => ['-threads', '2', '-i', file]),
+      ...files.flatMap((file) => ['-i', file]), '-filter_complex', [...videoFilters, ...audioFilters].join(';'),
+      '-map', clips ? '[video]' : '0:v:0', '-map', '[audio]',
+      ...(clips ? [] : ['-vf', 'tpad=stop_mode=clone:stop_duration=1']),
       '-t', duration, '-c:v', 'libx264', '-preset', 'fast', '-pix_fmt', 'yuv420p',
       '-c:a', 'aac', '-movflags', '+faststart', output,
     ], commandOptions);
     return await readFile(output);
   } finally {
-    const files = ['input.webm', 'output.mp4', ...scenes.map((_, index) => `voice-${index}.wav`)];
-    await Promise.all(files.map((file) => rm(join(directory, file), { force: true })));
+    const files = [...inputs, join(directory, 'output.mp4'), ...scenes.map((_, index) => join(directory, `voice-${index}.wav`))];
+    await Promise.all(files.map((file) => rm(file, { force: true })));
     await rmdir(directory);
   }
 }

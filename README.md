@@ -23,6 +23,8 @@ Open http://127.0.0.1:4173/. To use another port, set `$env:YOUTUBE_AI_PORT = '4
 
 There is one export at a time. Each export supports up to 30 scenes, five minutes, and an 80 MB intermediate video. Narration is sped up as necessary to fit the scene. Increase the scene duration or shorten its narration if the result sounds rushed.
 
+Exports record individual scene clips. Re-exporting in the same tab reuses unchanged clips still in memory. If a scene recording fails, completed clips remain available for the next attempt. Updating the global style changes all clip keys, and refreshing the tab clears the clip cache. FFmpeg assembles a new MP4 for each export.
+
 ## Verify installation
 
 Run `node verify.mjs --http` to generate and inspect a two-scene MP4 and exercise the export API over a temporary local port (4187). This test uses an FFmpeg video fixture. In the browser, use the sample, modify a scene, generate a new preview, and open the exported MP4 to check the visual and audio together.
