@@ -4,6 +4,8 @@ Windows workbench for producing a narrated, 16:9 motion-graphics video from an E
 
 ## Start
 
+On Windows, double-click `Start-Studio.cmd` and keep its console window open. Open the app from the localhost address shown in that window. Opening `index.html` directly shows launch instructions.
+
 Install Node.js 22 or newer, FFmpeg (with H.264 encoding) and FFprobe on PATH, and an English Windows text-to-speech voice. Use a recent desktop Edge or Chrome. See [Operations](OPERATIONS.md) for preflight and troubleshooting.
 
 ```powershell

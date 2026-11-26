@@ -4,9 +4,27 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>YouTube Animation Studio</title>
-  <link rel="stylesheet" href="styles.css">
+  <style>
+    .launch-message { display: none; }
+    html.launch-required .launch-message { display: block; max-width: 38rem; margin: 12vh auto 0; padding: 24px; font: 16px/1.6 system-ui, sans-serif; color: #211a36; }
+    html.launch-required .topbar, html.launch-required .workspace { display: none; }
+  </style>
+  <script>
+    if (location.protocol === "file:") document.documentElement.classList.add("launch-required");
+    window.addEventListener("error", (event) => {
+      if (event.target.id === "studio-style" || event.target.id === "studio-app") {
+        document.documentElement.classList.add("launch-required");
+      }
+    }, true);
+  </script>
+  <link id="studio-style" rel="stylesheet" href="./styles.css?v=studio-launch-1">
 </head>
 <body>
+  <section class="launch-message" role="alert">
+    <h1>Start Animation Studio</h1>
+    <p>Double-click <strong>Start-Studio.cmd</strong> in the project folder. It starts the local server and opens the workbench in your browser.</p>
+    <p>If the server is already running, open its localhost address and refresh the page.</p>
+  </section>
   <header class="topbar">
     <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">▶</span> Animation Studio</a>
     <label class="project-title"><span class="sr-only">Project title</span><input id="project-name" value="Untitled project" maxlength="100"></label>
@@ -78,6 +96,6 @@
       </section>
     </aside>
   </main>
-  <script type="module" src="app.js"></script>
+  <script id="studio-app" type="module" src="./app.js?v=studio-launch-1"></script>
 </body>
 </html>

@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createMp4, readExportPayload } from './export.mjs';
 import { generateScript, isAiScriptConfigured } from './ai-script.mjs';
@@ -147,4 +148,18 @@ const server = createServer(async (request, response) => {
 
 server.listen(port, '127.0.0.1', () => {
   console.log(`YouTube AI workbench: http://${address}`);
+  if (process.argv.includes('--open') && process.platform === 'win32') {
+    execFile('explorer.exe', [`http://${address}/`], { windowsHide: true }, (error) => {
+      if (error && error.code === 'ENOENT') console.error(`Open http://${address}/ in your browser.`);
+    });
+  }
+});
+
+server.on('error', (error) => {
+  if (error.code === 'EADDRINUSE') {
+    console.error(`Port ${port} is already in use. Close the existing Studio window or set YOUTUBE_AI_PORT to another port.`);
+  } else {
+    console.error(error.message);
+  }
+  process.exitCode = 1;
 });

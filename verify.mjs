@@ -60,6 +60,16 @@ try {
       ]);
       const route = await fetch(origin, { signal: AbortSignal.timeout(3000) });
       assert.equal(route.status, 200);
+      const html = await route.text();
+      assert.match(html, /Scene inspector/);
+      for (const [tag, mime] of [['studio-style', 'text/css'], ['studio-app', 'text/javascript']]) {
+        const asset = html.match(new RegExp(`id="${tag}"[^>]+(?:href|src)="([^"]+)"`))?.[1];
+        assert.ok(asset, `Missing ${tag} URL`);
+        const resource = await fetch(new URL(asset, origin), { signal: AbortSignal.timeout(3000) });
+        assert.equal(resource.status, 200);
+        assert.ok(resource.headers.get('content-type').startsWith(mime));
+        assert.ok((await resource.text()).length > 100);
+      }
       const capabilities = await fetch(`${origin}/api/capabilities`, { signal: AbortSignal.timeout(3000) });
       assert.deepEqual(await capabilities.json(), { aiScript: true });
       const script = await fetch(`${origin}/api/script`, {
