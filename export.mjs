@@ -1,0 +1,88 @@
+import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+const commandOptions = { windowsHide: true, timeout: 180_000, maxBuffer: 1024 * 1024 };
+const voiceScript = fileURLToPath(new URL('./voice.ps1', import.meta.url));
+
+export function readExportPayload(body) {
+  const magic = Buffer.from([0x1a, 0x45, 0xdf, 0xa3]);
+  if (body.length < 9) throw new Error('Missing export data.');
+  const size = body.readUInt32BE();
+  if (size === 0 || size > 128_000 || !body.subarray(4 + size, 8 + size).equals(magic)) {
+    throw new Error('Invalid scene data or WebM recording.');
+  }
+  const scenes = JSON.parse(body.toString('utf8', 4, 4 + size));
+  if (!Array.isArray(scenes) || scenes.length < 1 || scenes.length > 30 ||
+      scenes.some((scene) => !scene || typeof scene.text !== 'string' ||
+        !scene.text.trim() || scene.text.length > 2500 || !Number.isFinite(scene.duration) ||
+        scene.duration < 1 || scene.duration > 60)) {
+    throw new Error('Provide 1–30 scenes with narration and valid durations.');
+  }
+  if (scenes.reduce((total, scene) => total + scene.duration, 0) > 300) {
+    throw new Error('Exports are limited to five minutes.');
+  }
+  return { scenes, video: body.subarray(4 + size) };
+}
+
+function tempoFilters(speed) {
+  const filters = [];
+  while (speed > 2) {
+    filters.push('atempo=2');
+    speed /= 2;
+  }
+  if (speed > 1) filters.push(`atempo=${speed.toFixed(5)}`);
+  return filters;
+}
+
+export async function createMp4({ scenes, video }) {
+  const directory = await mkdtemp(join(tmpdir(), 'youtube-ai-'));
+  try {
+    const source = join(directory, 'input.webm');
+    const output = join(directory, 'output.mp4');
+    await Promise.all([
+      writeFile(source, video),
+      writeFile(join(directory, 'scenes.json'), JSON.stringify(scenes)),
+    ]);
+    await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-File', voiceScript, directory], commandOptions);
+
+    const files = scenes.map((_, index) => join(directory, `voice-${index}.wav`));
+    const lengths = await Promise.all(files.map(async (file) => {
+      const { stdout } = await run('ffprobe', [
+        '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file,
+      ], commandOptions);
+      const duration = Number(stdout.trim());
+      if (!Number.isFinite(duration) || duration <= 0) throw new Error('Narration audio could not be measured.');
+      return duration;
+    }));
+
+    const audioFilters = scenes.map((scene, index) => {
+      const duration = scene.duration.toFixed(3);
+      const filters = [
+        'aresample=48000', 'aformat=sample_fmts=fltp:channel_layouts=mono',
+        ...tempoFilters(lengths[index] / (scene.duration * 0.96)),
+        'apad', `atrim=duration=${duration}`, 'asetpts=PTS-STARTPTS',
+      ];
+      return `[${index + 1}:a]${filters.join(',')}[a${index}]`;
+    });
+    const tracks = scenes.map((_, index) => `[a${index}]`).join('');
+    audioFilters.push(`${tracks}concat=n=${scenes.length}:v=0:a=1[audio]`);
+    const duration = scenes.reduce((total, scene) => total + scene.duration, 0).toFixed(3);
+    await run('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-threads', '2', '-i', source,
+      ...files.flatMap((file) => ['-i', file]), '-filter_complex', audioFilters.join(';'),
+      '-map', '0:v:0', '-map', '[audio]', '-vf', 'tpad=stop_mode=clone:stop_duration=1',
+      '-t', duration, '-c:v', 'libx264', '-preset', 'fast', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-movflags', '+faststart', output,
+    ], commandOptions);
+    return await readFile(output);
+  } finally {
+    const files = ['input.webm', 'output.mp4', 'scenes.json', ...scenes.map((_, index) => `voice-${index}.wav`)];
+    await Promise.all(files.map((file) => rm(join(directory, file), { force: true })));
+    await rmdir(directory);
+  }
+}

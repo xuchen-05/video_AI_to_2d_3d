@@ -1,16 +1,28 @@
-# YouTube AI Animation Workbench
+# YouTube Animation Workbench
 
-Local prototype for converting a script into an editable 16:9 animated storyboard. Paste a script, review individual scenes, generate a preview, then export a silent WebM and a companion SRT file. The workspace stores the draft in the current browser.
+Windows workbench for producing a narrated, 16:9 motion-graphics video from an English script. The editor saves one draft in the browser. Video processing, narration, and intermediate files stay on the local machine.
 
-## Run on Windows
+## Start
 
-From the repository directory, run `node server.mjs` with Node.js installed. Open `http://127.0.0.1:4173` in Chrome or Edge. No dependencies, API keys, or external services are required.
+Install Node.js 22 or newer, FFmpeg (with H.264 encoding) and FFprobe on PATH, and an English Windows text-to-speech voice. Use a recent desktop Edge or Chrome.
 
-## Pilot acceptance
+```powershell
+node server.mjs
+```
 
-1. Load the example or paste an original script and split it into scenes.
-2. Generate a preview, edit the narration or duration of one scene, and update the preview.
-3. Export WebM and SRT. Play the resulting clip and check that the subtitles follow the scene timings.
-4. Start a second project from a different script and repeat without assistance.
+Open http://127.0.0.1:4173/. To use another port, set `$env:YOUTUBE_AI_PORT = '4187'` before starting and use that port in the browser.
 
-The local prototype uses illustrated motion graphics and rule-based script splitting. The export is silent WebM. Model-generated visuals, narration, MP4, user accounts, and hosted deployment are outside this first increment.
+## Produce a video
+
+1. Paste an English script or load the sample. Split it into scenes.
+2. Select a scene, adjust its title, visual text, narration, or duration, then click **Update scene**. Choose a style and use the move buttons to reorder scenes.
+3. Generate and play the visual preview. It is silent. The export generates English narration using an installed Windows voice.
+4. Click **Export narrated MP4** and keep the active tab open until the file downloads. Export takes roughly the running time of the video plus encoding. The MP4 has H.264 video, embedded captions, and AAC narration. Use **Export subtitles** to download a separate SRT file.
+
+There is one export at a time. Each export supports up to 30 scenes, five minutes, and an 80 MB intermediate video. Narration is sped up as necessary to fit the scene. Increase the scene duration or shorten its narration if the result sounds rushed.
+
+## Verify installation
+
+Run `node verify.mjs --http` to generate and inspect a two-scene MP4 and exercise the export API over a temporary local port (4187). This test uses an FFmpeg video fixture. In the browser, use the sample, modify a scene, generate a new preview, and open the exported MP4 to check the visual and audio together.
+
+The current version uses rule-based script splitting and built-in 2D motion graphics. Generative storyboard and shot models, 3D, narrated preview, multiple saved projects, and hosted multi-user operation are outside this release.

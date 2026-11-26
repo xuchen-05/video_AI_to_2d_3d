@@ -55,7 +55,14 @@ import "./renderer.js";
   const renderer = window.VideoRenderer;
   const total = (scenes) => scenes.reduce((seconds, scene) => seconds + scene.duration, 0);
   const version = () => JSON.stringify({ style: project.style, scenes: project.scenes });
-  const isCurrent = () => preview?.version === version();
+  const hasUnsavedScene = () => {
+    const scene = project.scenes[selected];
+    return Boolean(scene && (
+      ui["scene-title"].value.trim() !== scene.title || ui.narration.value.trim() !== scene.text ||
+      ui.visual.value.trim() !== scene.visual || Number(ui.duration.value) !== scene.duration
+    ));
+  };
+  const isCurrent = () => preview?.version === version() && !hasUnsavedScene();
   const say = (message) => { ui.status.textContent = message; };
   const fieldValue = (field) => field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement;
 
@@ -118,7 +125,7 @@ import "./renderer.js";
   function syncButtons() {
     const current = isCurrent();
     ui.play.disabled = !preview || recording;
-    ui.render.disabled = recording || project.scenes.length === 0;
+    ui.render.disabled = recording || project.scenes.length === 0 || hasUnsavedScene();
     ui["export-video"].disabled = recording || !current;
     ui["export-srt"].disabled = recording || !current;
     if (ui.up) ui.up.disabled = selected <= 0;
@@ -261,11 +268,15 @@ import "./renderer.js";
     playbackTime = 0;
     drawAt(preview, 0);
     syncButtons();
-    say("Preview ready · silent animation");
+    say("Visual preview ready. Narration is added during MP4 export.");
   }
 
   async function exportVideo() {
     if (!isCurrent() || recording) return;
+    if (total(preview.scenes) > 300) {
+      say("MP4 exports are limited to five minutes. Shorten the storyboard and update the preview.");
+      return;
+    }
     recording = true;
     const snapshot = preview;
     syncButtons();
@@ -274,13 +285,24 @@ import "./renderer.js";
         ui.progress.hidden = false;
         ui.progress.value = fraction * ui.progress.max;
       }
-      say(`Recording silent video… ${Math.round(fraction * 100)}%`);
+      say(`Rendering video… ${Math.round(fraction * 100)}%. Keep this tab open.`);
     };
     progress(0);
     try {
-      const blob = await renderer.render({ ...snapshot, onProgress: progress });
-      download(blob, "webm");
-      say(isCurrent() ? "Silent WebM exported" : "Previous preview exported · current draft has changes");
+      const video = await renderer.render({ ...snapshot, onProgress: progress });
+      const metadata = new TextEncoder().encode(JSON.stringify(snapshot.scenes.map(({ text, duration }) => ({ text, duration }))));
+      const length = new DataView(new ArrayBuffer(4));
+      length.setUint32(0, metadata.byteLength);
+      say("Adding narration and encoding MP4…");
+      if (ui.progress instanceof HTMLProgressElement) ui.progress.removeAttribute("value");
+      const response = await fetch("/api/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: new Blob([length.buffer, metadata, video]),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      download(await response.blob(), "mp4");
+      say(isCurrent() ? "MP4 with narration exported" : "Previous preview exported · current draft has changes");
     } catch (error) {
       say(`Could not export video: ${error.message}`);
     } finally {
@@ -310,6 +332,12 @@ import "./renderer.js";
   ui.up?.addEventListener("click", () => moveScene(-1));
   ui.down?.addEventListener("click", () => moveScene(1));
   ui.update.addEventListener("click", saveScene);
+  for (const field of [ui["scene-title"], ui.narration, ui.visual, ui.duration]) {
+    field.addEventListener("input", () => {
+      syncButtons();
+      if (hasUnsavedScene()) say("Click Update scene to apply these edits before exporting.");
+    });
+  }
   ui.play.addEventListener("click", togglePlayback);
   ui.render.addEventListener("click", generatePreview);
   ui["export-srt"].addEventListener("click", exportSrt);
