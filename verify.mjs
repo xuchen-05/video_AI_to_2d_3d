@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -30,8 +31,26 @@ try {
   if (process.argv.includes('--http')) {
     const port = '4187';
     const origin = `http://127.0.0.1:${port}`;
+    let providerCalls = 0;
+    const provider = createServer(async (request, response) => {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks));
+      providerCalls++;
+      assert.equal(body.model, 'test-model');
+      assert.equal(body.messages.at(-1).content, 'Solar panels');
+      response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+        choices: [{ message: { content: 'Sunlight can power buildings.' } }],
+      }));
+    });
+    provider.listen(0, '127.0.0.1');
+    await once(provider, 'listening');
     const server = spawn(process.execPath, ['server.mjs'], {
-      env: { ...process.env, YOUTUBE_AI_PORT: port }, stdio: ['ignore', 'pipe', 'inherit'],
+      env: {
+        ...process.env, YOUTUBE_AI_PORT: port, YOUTUBE_AI_MODEL: 'test-model', YOUTUBE_AI_API_KEY: '',
+        YOUTUBE_AI_API_URL: `http://127.0.0.1:${provider.address().port}/v1/chat/completions`,
+      },
+      stdio: ['ignore', 'pipe', 'inherit'],
     });
     try {
       await Promise.race([
@@ -41,6 +60,15 @@ try {
       ]);
       const route = await fetch(origin, { signal: AbortSignal.timeout(3000) });
       assert.equal(route.status, 200);
+      const capabilities = await fetch(`${origin}/api/capabilities`, { signal: AbortSignal.timeout(3000) });
+      assert.deepEqual(await capabilities.json(), { aiScript: true });
+      const script = await fetch(`${origin}/api/script`, {
+        method: 'POST', headers: { origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic: 'Solar panels' }), signal: AbortSignal.timeout(3000),
+      });
+      assert.equal(script.status, 200);
+      assert.deepEqual(await script.json(), { script: 'Sunlight can power buildings.' });
+      assert.equal(providerCalls, 1);
       const response = await fetch(`${origin}/api/export`, {
         method: 'POST', headers: { origin, 'Content-Type': 'application/octet-stream' },
         body: payload, signal: AbortSignal.timeout(30_000),
@@ -48,9 +76,10 @@ try {
       if (!response.ok) assert.fail(`HTTP ${response.status}: ${await response.text()}`);
       assert.equal(response.headers.get('content-type'), 'video/mp4');
       assert.ok((await response.arrayBuffer()).byteLength > 1000);
-      console.log('Verified home page and narrated MP4 export over HTTP.');
+      console.log('Verified home page, simulated AI script provider and narrated MP4 export over HTTP.');
     } finally {
       server.kill();
+      provider.close();
     }
   }
 } finally {

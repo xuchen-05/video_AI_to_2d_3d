@@ -17,6 +17,12 @@
   <main class="workspace">
     <aside class="pane left-pane" aria-label="Script and scenes">
       <section class="script-panel">
+        <div id="topic-tools" hidden>
+          <label class="field" for="topic">Video topic</label>
+          <input id="topic" maxlength="500" placeholder="e.g. How solar panels work">
+          <button class="button secondary" id="generate-script" type="button">Draft script with AI</button>
+          <small>Send this topic to the configured AI provider.</small>
+        </div>
         <label class="pane-heading" for="script">Script</label>
         <textarea id="script" rows="5" placeholder="Paste your narration. Use a blank line between scenes."></textarea>
         <label class="field" for="style">Visual style</label>
@@ -32,6 +38,7 @@
 
     <section class="center-pane" aria-labelledby="preview-heading">
       <header class="section-header"><h1 id="preview-heading">Preview</h1><span class="metadata">16:9</span></header>
+      <p class="metadata">Create a storyboard, review the silent preview, then export an MP4 with English narration. Keep this tab open during video capture.</p>
       <div class="player">
         <canvas id="canvas" width="1280" height="720" aria-label="Animation preview">Your browser does not support video preview.</canvas>
         <div class="player-controls">
@@ -56,8 +63,8 @@
       <input id="scene-title" maxlength="100" placeholder="Scene title">
       <label class="field" for="narration">Narration</label>
       <textarea id="narration" rows="5" placeholder="Select a scene to edit its narration."></textarea>
-      <label class="field" for="visual">Visual direction</label>
-      <textarea id="visual" rows="4" placeholder="Describe the scene."></textarea>
+      <label class="field" for="visual">On-screen text</label>
+      <textarea id="visual" rows="4" placeholder="Text displayed in this scene."></textarea>
       <label class="field" for="duration">Duration (seconds)</label>
       <input id="duration" type="number" min="1" max="60" step="0.1">
       <button class="button secondary update" id="update" type="button">Update scene</button>

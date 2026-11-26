@@ -75,7 +75,7 @@ import "./renderer.js";
   function save() {
     try {
       localStorage.setItem(storageKey, JSON.stringify(project));
-      setField(ui["save-status"], "Saved locally");
+      setField(ui["save-status"], "Applied changes saved locally");
     } catch {
       setField(ui["save-status"], "Local storage unavailable");
     }
@@ -117,6 +117,10 @@ import "./renderer.js";
 
   function drawSelected() {
     if (!project.scenes[selected]) return;
+    if (preview && !isCurrent()) {
+      drawAt(preview, playbackTime);
+      return;
+    }
     renderer.draw(ui.canvas, project.scenes[selected], 0, project.style);
     const start = total(project.scenes.slice(0, selected));
     setTimeline(start, total(project.scenes));
@@ -147,7 +151,9 @@ import "./renderer.js";
       const duration = document.createElement("small");
       duration.textContent = `${scene.duration}s`;
       button.append(title, synopsis, duration);
-      button.addEventListener("click", () => selectScene(index));
+      button.addEventListener("click", () => {
+        if (index !== selected && mayDiscardSceneEdit()) selectScene(index);
+      });
       ui.scenes.append(button);
     });
   }
@@ -173,6 +179,10 @@ import "./renderer.js";
     if (!isCurrent()) say(preview ? "Draft changed · last preview is still playable" : "Draft · generate a preview when ready");
   }
 
+  function mayDiscardSceneEdit() {
+    return !hasUnsavedScene() || window.confirm("Discard the unapplied scene edits? Choose Cancel to return and click Update scene.");
+  }
+
   function buildFromScript() {
     try {
       const scenes = splitScript(ui.script.value);
@@ -181,7 +191,7 @@ import "./renderer.js";
         return;
       }
       if (!renderer) throw new Error("The preview renderer could not be loaded.");
-      if (project.scenes.length && project.script !== ui.script.value &&
+      if (project.scenes.length &&
           !window.confirm("Replace the current storyboard with scenes from this script?")) return;
       project.script = ui.script.value;
       project.scenes = scenes;
@@ -207,6 +217,10 @@ import "./renderer.js";
   }
 
   function moveScene(step) {
+    if (hasUnsavedScene()) {
+      say("Click Update scene before reordering.");
+      return;
+    }
     const target = selected + step;
     if (!project.scenes[target]) return;
     [project.scenes[selected], project.scenes[target]] = [project.scenes[target], project.scenes[selected]];
@@ -342,6 +356,45 @@ import "./renderer.js";
   ui.render.addEventListener("click", generatePreview);
   ui["export-srt"].addEventListener("click", exportSrt);
   ui["export-video"].addEventListener("click", exportVideo);
+  const topicTools = byId("topic-tools");
+  const topicField = byId("topic");
+  const generateScript = byId("generate-script");
+
+  generateScript.addEventListener("click", async () => {
+    const topic = topicField.value.trim();
+    if (!topic) {
+      say("Enter a video topic first.");
+      topicField.focus();
+      return;
+    }
+    const existingScript = ui.script.value;
+    if (existingScript.trim() && !window.confirm("Replace the script input with a new AI draft? The storyboard will stay as it is.")) return;
+    generateScript.disabled = true;
+    say("Drafting an English script…");
+    try {
+      const response = await fetch("/api/script", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ topic }), signal: AbortSignal.timeout(65_000),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      if (ui.script.value !== existingScript) {
+        say("The script was edited while AI was drafting. Your edit was kept.");
+        return;
+      }
+      ui.script.value = data.script;
+      ui.script.focus();
+      say("AI draft ready. Review it before creating a storyboard.");
+    } catch (error) {
+      say(`Could not draft script: ${error.message}`);
+    } finally {
+      generateScript.disabled = false;
+    }
+  });
+
+  fetch("/api/capabilities").then((response) => response.json()).then(({ aiScript }) => {
+    topicTools.hidden = !aiScript;
+  }).catch(() => {});
   ui.timeline?.addEventListener("input", () => {
     if (!preview) return;
     stopPlayback();

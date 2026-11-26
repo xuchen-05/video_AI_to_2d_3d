@@ -1,12 +1,54 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createMp4, readExportPayload } from './export.mjs';
+import { generateScript, isAiScriptConfigured } from './ai-script.mjs';
 
 const port = Number(process.env.YOUTUBE_AI_PORT || 4173);
 const address = `127.0.0.1:${port}`;
 const allowedHosts = new Set([address, `localhost:${port}`]);
 const maxUpload = 80 * 1024 * 1024;
 let exporting = false;
+let drafting = false;
+
+function sendJson(response, status, data) {
+  response.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
+  }).end(JSON.stringify(data));
+}
+
+async function draftScript(request, response) {
+  if (request.headers.origin !== `http://${request.headers.host}` ||
+      request.headers['content-type'] !== 'application/json') {
+    return sendJson(response, 403, { error: 'Use the local workbench to draft a script.' });
+  }
+  if (!isAiScriptConfigured()) return sendJson(response, 503, { error: 'AI script drafting is not configured.' });
+  if (drafting) return sendJson(response, 409, { error: 'A script is already being drafted.' });
+  drafting = true;
+  try {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of request) {
+      size += chunk.length;
+      if (size > 4096) return sendJson(response, 413, { error: 'Topic request is too large.' });
+      chunks.push(chunk);
+    }
+    let topic;
+    try {
+      topic = JSON.parse(Buffer.concat(chunks).toString('utf8'))?.topic;
+    } catch {
+      return sendJson(response, 400, { error: 'Invalid request.' });
+    }
+    if (typeof topic !== 'string' || !topic.trim() || topic.length > 500) {
+      return sendJson(response, 400, { error: 'Enter a topic of 1–500 characters.' });
+    }
+    const script = await generateScript(topic.trim());
+    sendJson(response, 200, { script });
+  } catch {
+    if (!response.destroyed) sendJson(response, 502, { error: 'The configured AI provider could not generate a script.' });
+  } finally {
+    drafting = false;
+  }
+}
 
 async function exportVideo(request, response) {
   if (request.headers.origin !== `http://${request.headers.host}` ||
@@ -62,6 +104,14 @@ const assets = new Map([
 const server = createServer(async (request, response) => {
   if (!allowedHosts.has(request.headers.host)) {
     response.writeHead(403).end('Use the local workbench address.');
+    return;
+  }
+  if (request.method === 'GET' && request.url === '/api/capabilities') {
+    sendJson(response, 200, { aiScript: isAiScriptConfigured() });
+    return;
+  }
+  if (request.method === 'POST' && request.url === '/api/script') {
+    await draftScript(request, response);
     return;
   }
   if (request.method === 'POST' && request.url === '/api/export') {

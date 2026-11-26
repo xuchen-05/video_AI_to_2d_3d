@@ -4,7 +4,7 @@ Windows workbench for producing a narrated, 16:9 motion-graphics video from an E
 
 ## Start
 
-Install Node.js 22 or newer, FFmpeg (with H.264 encoding) and FFprobe on PATH, and an English Windows text-to-speech voice. Use a recent desktop Edge or Chrome.
+Install Node.js 22 or newer, FFmpeg (with H.264 encoding) and FFprobe on PATH, and an English Windows text-to-speech voice. Use a recent desktop Edge or Chrome. See [Operations](OPERATIONS.md) for preflight and troubleshooting.
 
 ```powershell
 node server.mjs
@@ -25,4 +25,6 @@ There is one export at a time. Each export supports up to 30 scenes, five minute
 
 Run `node verify.mjs --http` to generate and inspect a two-scene MP4 and exercise the export API over a temporary local port (4187). This test uses an FFmpeg video fixture. In the browser, use the sample, modify a scene, generate a new preview, and open the exported MP4 to check the visual and audio together.
 
-The current version uses rule-based script splitting and built-in 2D motion graphics. Generative storyboard and shot models, 3D, narrated preview, multiple saved projects, and hosted multi-user operation are outside this release.
+An operator can enable **Draft script with AI** by configuring `YOUTUBE_AI_API_URL`, `YOUTUBE_AI_MODEL` and, for remote providers, `YOUTUBE_AI_API_KEY` on the server. The topic is sent to the selected provider when the user clicks the draft button. The HTTP test uses a simulated provider. Follow [the pilot checklist](PILOT.md) before offering customer access.
+
+Script splitting uses local rules and visuals use built-in 2D motion graphics. Generative storyboard and shot models, 3D, narrated preview, multiple saved projects, and hosted multi-user operation are outside this release.

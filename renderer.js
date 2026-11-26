@@ -91,6 +91,7 @@
   }
 
   async function exportVideo(scenes, style, onProgress = () => {}) {
+    if (document.hidden) throw new Error('Bring this tab to the foreground before exporting.');
     const canvas = document.createElement('canvas');
     canvas.width = 1280;
     canvas.height = 720;
@@ -113,6 +114,7 @@
     draw(canvas, timeline[0].scene, 0, style);
     const stream = canvas.captureStream(30);
     let frame;
+    let visibilityChanged;
     try {
       return await new Promise((resolve, reject) => {
         const chunks = [];
@@ -120,6 +122,9 @@
         const fail = (error) => {
           reject(error);
           if (recorder.state !== 'inactive') recorder.stop();
+        };
+        visibilityChanged = () => {
+          if (document.hidden) fail(new Error('Recording paused because this tab was hidden. Return to the tab and export again.'));
         };
         recorder.ondataavailable = (event) => {
           if (event.data.size) chunks.push(event.data);
@@ -130,6 +135,7 @@
           else resolve(new Blob(chunks, { type: 'video/webm' }));
         };
         recorder.start();
+        document.addEventListener('visibilitychange', visibilityChanged);
         const started = performance.now();
         function tick(now) {
           try {
@@ -150,6 +156,7 @@
         frame = requestAnimationFrame(tick);
       });
     } finally {
+      if (visibilityChanged) document.removeEventListener('visibilitychange', visibilityChanged);
       cancelAnimationFrame(frame);
       stream.getTracks().forEach((track) => track.stop());
     }
