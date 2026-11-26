@@ -176,6 +176,8 @@ const assets = new Map([
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/renderer.js', ['renderer.js', 'text/javascript; charset=utf-8']],
+  ['/project-library.js', ['project-library.js', 'text/javascript; charset=utf-8']],
+  ['/moon-sample.js', ['moon-sample.js', 'text/javascript; charset=utf-8']],
 ]);
 
 const server = createServer(async (request, response) => {

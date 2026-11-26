@@ -127,8 +127,11 @@ canvas { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; }
 .player-controls .time { color: #e2dcfa; }
 .scene-card[data-changed="true"] { border-left: 3px solid var(--accent); }
 .scene-image-thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; margin-top: 8px; }
+.project-library { margin-bottom: 22px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+.project-library .pane-header { margin-bottom: 6px; }
 @media (min-width: 681px) {
   .left-pane { display: flex; flex-direction: column; }
+  .project-library { order: -2; }
   .script-panel { order: -1; margin-top: 0; padding-top: 0; border-top: 0; margin-bottom: 24px; }
 }
 

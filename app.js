@@ -1,14 +1,11 @@
 import "./renderer.js";
+import { createProjectLibrary } from "./project-library.js";
+import { createMoonSample } from "./moon-sample.js";
 
 (() => {
   "use strict";
 
-  const storageKey = "youtube-ai-workbench-v1";
-  const sampleScript = [
-    "Imagine a city where every rooftop catches sunlight. The buildings make part of the power they need.",
-    "Solar panels turn sunlight into electricity. A battery can store extra power for when the sun goes down.",
-    "The hardest part is deciding where solar helps most. Start with rooftops that get long hours of direct sun.",
-  ].join("\n\n");
+  const library = createProjectLibrary();
   const byId = (id) => document.getElementById(id);
   const ui = Object.fromEntries([
     "project-name", "script", "split", "sample", "style", "scenes", "canvas",
@@ -34,17 +31,12 @@ import "./renderer.js";
     }));
   }
 
-  function readProject() {
-    try {
-      const result = JSON.parse(localStorage.getItem(storageKey));
-      if (result && Array.isArray(result.scenes) && typeof result.script === "string") return result;
-    } catch {
-      // A browser may deny access to storage or contain an old project.
-    }
+  function emptyProject() {
     return { name: "Untitled project", style: "midnight", script: "", scenes: [] };
   }
 
-  let project = readProject();
+  let projectId = library.activeId;
+  let project = library.read(projectId) ?? emptyProject();
   let personalProject = null;
   let selected = 0;
   let preview = project.preview ?? null;
@@ -58,6 +50,9 @@ import "./renderer.js";
   const voiceButton = byId("preview-voice");
   const voiceAudio = byId("voice-audio");
   const fitNarration = byId("fit-narration");
+  const projectList = byId("project-list");
+  const newProject = byId("new-project");
+  const saveExample = byId("save-example");
   const imageInput = byId("scene-image-input");
   const imageThumb = byId("scene-image-thumb");
   const removeImage = byId("scene-image-remove");
@@ -84,13 +79,25 @@ import "./renderer.js";
     else field.textContent = value;
   }
 
+  function refreshProjectList() {
+    const list = library.list();
+    const options = list.map(({ id, name }) => new Option(name || "Untitled project", id));
+    if (!projectId) options.unshift(new Option("Unsaved project", ""));
+    projectList.replaceChildren(...options);
+    projectList.value = projectId ?? "";
+  }
+
   function save() {
-    if (personalProject) return;
+    if (personalProject) return true;
     try {
-      localStorage.setItem(storageKey, JSON.stringify(project));
+      if (!projectId) projectId = library.create(project);
+      else library.save(projectId, project);
+      refreshProjectList();
       setField(ui["save-status"], "Draft saved locally");
-    } catch {
-      setField(ui["save-status"], "Local storage unavailable");
+      return true;
+    } catch (error) {
+      setField(ui["save-status"], error.code === "STORAGE_LIMIT" ? "Storage full · changes not saved" : "Changes could not be saved");
+      return false;
     }
   }
 
@@ -141,6 +148,10 @@ import "./renderer.js";
 
   function syncButtons() {
     const current = isCurrent();
+    projectList.disabled = recording || Boolean(personalProject);
+    newProject.disabled = recording || Boolean(personalProject);
+    saveExample.disabled = recording;
+    saveExample.hidden = !personalProject;
     imageInput.disabled = recording || !project.scenes[selected];
     removeImage.disabled = recording;
     imagePrompt.disabled = recording || !project.scenes[selected];
@@ -181,7 +192,11 @@ import "./renderer.js";
       duration.textContent = `${scene.duration}s`;
       button.append(title, synopsis, duration);
       button.addEventListener("click", () => {
-        if (index !== selected) selectScene(index);
+        if (index !== selected) {
+          selectScene(index);
+          project.lastScene = index;
+          save();
+        }
       });
       ui.scenes.append(button);
     });
@@ -548,29 +563,81 @@ import "./renderer.js";
     drawSelected();
   });
   ui.split.addEventListener("click", buildFromScript);
-  ui.sample?.addEventListener("click", () => {
-    if (recording) return;
+  function displayProject() {
     stopPlayback();
-    if (personalProject) {
-      project = personalProject;
-      personalProject = null;
-      preview = project.preview ?? null;
-      ui.sample.textContent = "Try an example";
-      save();
-    } else {
-      personalProject = project;
-      project = { name: "Sample · Solar Cities", style: "midnight", script: sampleScript, scenes: splitScript(sampleScript) };
-      preview = null;
-      ui.sample.textContent = "Return to my draft";
-      setField(ui["save-status"], "Example · changes are temporary");
-    }
+    preview = project.preview ?? null;
+    ui.sample.textContent = personalProject ? "Return to my project" : "Try an example";
     setField(ui["project-name"], project.name);
     ui.script.value = project.scriptDraft ?? project.script;
     ui.style.value = project.style;
     playbackTime = 0;
-    selectScene(0);
-    if (personalProject) generatePreview();
-    else if (!preview) say("Paste your narration or continue your draft.");
+    const index = Math.max(0, Math.min(project.lastScene ?? 0, project.scenes.length - 1));
+    selectScene(index);
+    if (preview) say(isCurrent() ? "Preview ready." : "Previous preview restored. Update it before exporting.");
+    else if (!personalProject) say("");
+    refreshProjectList();
+  }
+
+  projectList.addEventListener("change", () => {
+    const nextId = projectList.value;
+    if (!nextId || nextId === projectId || !save()) {
+      refreshProjectList();
+      return;
+    }
+    try {
+      project = library.open(nextId);
+      projectId = nextId;
+      setField(ui["save-status"], "Draft saved locally");
+      displayProject();
+    } catch {
+      refreshProjectList();
+      say("Could not open that project.");
+    }
+  });
+
+  newProject.addEventListener("click", () => {
+    if (projectId && !save()) return;
+    try {
+      const next = emptyProject();
+      const id = library.create(next);
+      project = next;
+      projectId = id;
+      setField(ui["save-status"], "Draft saved locally");
+      displayProject();
+      ui.script.focus();
+    } catch (error) {
+      say(error.message);
+    }
+  });
+
+  saveExample.addEventListener("click", () => {
+    if (!personalProject || recording) return;
+    try {
+      const id = library.create(project);
+      projectId = id;
+      personalProject = null;
+      displayProject();
+      setField(ui["save-status"], "Example copied to projects");
+    } catch (error) {
+      say(error.message);
+    }
+  });
+
+  ui.sample?.addEventListener("click", () => {
+    if (recording) return;
+    if (personalProject) {
+      project = personalProject;
+      personalProject = null;
+      displayProject();
+      save();
+    } else {
+      const example = createMoonSample();
+      personalProject = project;
+      project = example;
+      displayProject();
+      setField(ui["save-status"], "Example · changes are temporary");
+      generatePreview();
+    }
   });
   ui.up?.addEventListener("click", () => moveScene(-1));
   ui.down?.addEventListener("click", () => moveScene(1));
@@ -661,7 +728,7 @@ import "./renderer.js";
     drawAt(preview, playbackTime);
   });
   if (renderer && project.scenes.length) {
-    selectScene(0);
+    displayProject();
     if (!preview && !scriptChanged() && project.scenes.every(validScene)) generatePreview();
     else if (preview) {
       drawAt(preview, 0);
@@ -669,6 +736,7 @@ import "./renderer.js";
     }
   } else {
     selectScene(0);
+    refreshProjectList();
     say(renderer ? "" : "The preview renderer could not be loaded.");
   }
 })();

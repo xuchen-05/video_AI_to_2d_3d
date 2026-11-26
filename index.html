@@ -33,6 +33,15 @@
 
   <main class="workspace">
     <aside class="pane left-pane" aria-label="Script and scenes">
+      <section class="project-library" aria-labelledby="library-heading">
+        <header class="pane-header">
+          <h2 class="pane-heading" id="library-heading">Projects</h2>
+          <button class="button text-button" id="new-project" type="button">New project</button>
+        </header>
+        <label class="sr-only" for="project-list">Open project</label>
+        <select id="project-list"></select>
+        <button class="button text-button" id="save-example" type="button" hidden>Copy example to my projects</button>
+      </section>
       <section class="scene-panel" aria-labelledby="scene-list-heading">
         <header class="pane-header">
           <h2 class="pane-heading" id="scene-list-heading">Storyboard</h2>

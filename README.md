@@ -1,6 +1,6 @@
 # YouTube Animation Workbench
 
-Windows workbench for producing a narrated, 16:9 motion-graphics video from an English script. The editor saves one draft in the browser. Video processing, narration, and intermediate files stay on the local machine.
+Windows workbench for producing a narrated, 16:9 motion-graphics video from an English script. Projects are stored in the browser. Video processing, narration, and intermediate files stay on the local machine.
 
 ## Start
 
@@ -16,7 +16,7 @@ Open http://127.0.0.1:4173/. To use another port, set `$env:YOUTUBE_AI_PORT = '4
 
 ## Produce a video
 
-1. Paste an English script and select **Generate preview**. To explore first, select **Try an example**. The sample is temporary and keeps your own draft available.
+1. Use **New project** to create a draft or choose a saved project. Paste an English script and select **Generate preview**. To explore first, select **Try an example** for a three-scene illustrated Moon phases video. You can copy the example into your projects.
 2. Select a scene and adjust its title, visual text, narration, or duration. Attach a local PNG, JPEG, or WebP to use it as the scene background with slow zoom and captions. Changes save locally as you edit. Choose a style and use the move buttons to reorder scenes.
 3. Select **Preview voice** to hear a scene's English narration using the same Windows voice as export. Select **Fit scene to voice** to use the natural narration length and refresh the timeline and subtitle timing. The full visual preview remains silent. Select **Update preview** after other edits.
 4. Click **Export narrated MP4** and keep the active tab open until the file downloads. Export takes roughly the running time of the video plus encoding. The MP4 has H.264 video, embedded captions, and AAC narration. Use **Export subtitles** to download a separate SRT file.
@@ -33,4 +33,6 @@ An operator can enable **Draft script with AI** by configuring `YOUTUBE_AI_API_U
 
 To enable **Generate scene image**, set server-side `YOUTUBE_AI_IMAGE_URL` (the full compatible image-generations URL), `YOUTUBE_AI_IMAGE_MODEL`, and `YOUTUBE_AI_IMAGE_KEY` for a remote provider. The provider must return image bytes in `data[0].b64_json`. The selected scene's prompt is sent only when you click Generate. Review and update the preview before exporting.
 
-Script splitting uses local rules. Scene images are stills with 2D camera motion. Generative video shots, 3D, a fully narrated preview, multiple saved projects, and hosted multi-user operation are outside this release.
+Projects and the active selection are scoped to the same browser profile and localhost URL, including its port. Reopen at the same address to see them. The first project-library session can import the previous single draft from that same address. Browser storage has a shared size limit.
+
+Script splitting uses local rules. Scene images are stills with 2D camera motion. Generative video shots, 3D, a fully narrated preview, and hosted multi-user operation are outside this release.
