@@ -13,7 +13,7 @@ import "./renderer.js";
   const ui = Object.fromEntries([
     "project-name", "script", "split", "sample", "style", "scenes", "canvas",
     "play", "timeline", "time", "scene-number", "scene-title", "narration", "visual",
-    "duration", "up", "down", "update", "render", "export-video", "export-srt",
+    "duration", "up", "down", "render", "export-video", "export-srt", "preview-empty", "preview-version",
     "status", "save-status", "progress",
   ].map((id) => [id, byId(id)]));
 
@@ -41,12 +41,13 @@ import "./renderer.js";
     } catch {
       // A browser may deny access to storage or contain an old project.
     }
-    return { name: "Solar Cities", style: "midnight", script: sampleScript, scenes: splitScript(sampleScript) };
+    return { name: "Untitled project", style: "midnight", script: "", scenes: [] };
   }
 
   let project = readProject();
+  let personalProject = null;
   let selected = 0;
-  let preview = null;
+  let preview = project.preview ?? null;
   let recording = false;
   let frame = 0;
   let playbackTime = 0;
@@ -55,14 +56,10 @@ import "./renderer.js";
   const renderer = window.VideoRenderer;
   const total = (scenes) => scenes.reduce((seconds, scene) => seconds + scene.duration, 0);
   const version = () => JSON.stringify({ style: project.style, scenes: project.scenes });
-  const hasUnsavedScene = () => {
-    const scene = project.scenes[selected];
-    return Boolean(scene && (
-      ui["scene-title"].value.trim() !== scene.title || ui.narration.value.trim() !== scene.text ||
-      ui.visual.value.trim() !== scene.visual || Number(ui.duration.value) !== scene.duration
-    ));
-  };
-  const isCurrent = () => preview?.version === version() && !hasUnsavedScene();
+  const scriptChanged = () => ui.script.value.trim() !== project.script.trim();
+  const validScene = (scene) => scene.text.trim() && Number.isFinite(scene.duration) &&
+    scene.duration >= 1 && scene.duration <= 60;
+  const isCurrent = () => preview?.version === version() && !scriptChanged();
   const say = (message) => { ui.status.textContent = message; };
   const fieldValue = (field) => field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement;
 
@@ -73,9 +70,10 @@ import "./renderer.js";
   }
 
   function save() {
+    if (personalProject) return;
     try {
       localStorage.setItem(storageKey, JSON.stringify(project));
-      setField(ui["save-status"], "Applied changes saved locally");
+      setField(ui["save-status"], "Draft saved locally");
     } catch {
       setField(ui["save-status"], "Local storage unavailable");
     }
@@ -129,9 +127,16 @@ import "./renderer.js";
   function syncButtons() {
     const current = isCurrent();
     ui.play.disabled = !preview || recording;
-    ui.render.disabled = recording || project.scenes.length === 0 || hasUnsavedScene();
+    ui.split.disabled = recording || !ui.script.value.trim();
+    ui.render.disabled = recording || !project.scenes.length || scriptChanged() || current ||
+      !project.scenes.every(validScene);
     ui["export-video"].disabled = recording || !current;
     ui["export-srt"].disabled = recording || !current;
+    ui["preview-empty"].hidden = Boolean(preview);
+    ui["preview-version"].textContent = preview && !current ? "Previous preview" : "16:9 · 720p";
+    for (const field of [ui["scene-title"], ui.narration, ui.visual, ui.duration]) {
+      field.disabled = !project.scenes.length;
+    }
     if (ui.up) ui.up.disabled = selected <= 0;
     if (ui.down) ui.down.disabled = selected >= project.scenes.length - 1;
   }
@@ -144,15 +149,16 @@ import "./renderer.js";
       button.className = "scene-card";
       button.classList.toggle("active", index === selected);
       button.setAttribute("aria-pressed", String(index === selected));
+      button.dataset.changed = String(Boolean(preview && JSON.stringify(scene) !== JSON.stringify(preview.scenes[index])));
       const title = document.createElement("strong");
-      title.textContent = scene.title;
+      title.textContent = scene.title || `Scene ${index + 1}`;
       const synopsis = document.createElement("span");
       synopsis.textContent = scene.text;
       const duration = document.createElement("small");
       duration.textContent = `${scene.duration}s`;
       button.append(title, synopsis, duration);
       button.addEventListener("click", () => {
-        if (index !== selected && mayDiscardSceneEdit()) selectScene(index);
+        if (index !== selected) selectScene(index);
       });
       ui.scenes.append(button);
     });
@@ -162,6 +168,12 @@ import "./renderer.js";
     stopPlayback();
     selected = index;
     const scene = project.scenes[selected];
+    if (!scene) {
+      for (const field of [ui["scene-number"], ui["scene-title"], ui.narration, ui.visual, ui.duration]) setField(field, "");
+      listScenes();
+      syncButtons();
+      return;
+    }
     setField(ui["scene-number"], String(selected + 1).padStart(2, "0"));
     setField(ui["scene-title"], scene.title);
     setField(ui.narration, scene.text);
@@ -176,11 +188,8 @@ import "./renderer.js";
     stopPlayback();
     save();
     syncButtons();
-    if (!isCurrent()) say(preview ? "Draft changed · last preview is still playable" : "Draft · generate a preview when ready");
-  }
-
-  function mayDiscardSceneEdit() {
-    return !hasUnsavedScene() || window.confirm("Discard the unapplied scene edits? Choose Cancel to return and click Update scene.");
+    if (!isCurrent()) say(scriptChanged() ? "Script changed. Generate a preview to use this script." :
+      preview ? "Draft changed. Update the preview before exporting." : "Generate a preview when ready.");
   }
 
   function buildFromScript() {
@@ -191,12 +200,17 @@ import "./renderer.js";
         return;
       }
       if (!renderer) throw new Error("The preview renderer could not be loaded.");
-      if (project.scenes.length &&
+      if (scriptChanged() && project.scenes.length &&
+          JSON.stringify(project.scenes) !== JSON.stringify(splitScript(project.script)) &&
           !window.confirm("Replace the current storyboard with scenes from this script?")) return;
-      project.script = ui.script.value;
-      project.scenes = scenes;
+      if (scriptChanged() || !project.scenes.length) {
+        project.script = ui.script.value;
+        project.scenes = scenes;
+      }
+      project.scriptDraft = ui.script.value;
       markDraft();
       selectScene(0);
+      generatePreview();
     } catch (error) {
       say(error.message);
     }
@@ -206,21 +220,18 @@ import "./renderer.js";
     const scene = project.scenes[selected];
     const duration = Number(ui.duration.value);
     const text = ui.narration.value.trim();
-    if (!text || !Number.isFinite(duration) || duration < 1 || duration > 60) {
-      say("Provide narration and a duration from 1 to 60 seconds.");
-      return;
-    }
+    if (!scene) return;
     const title = fieldValue(ui["scene-title"]) ? ui["scene-title"].value.trim() : "";
-    Object.assign(scene, { title: title || scene.title, text, visual: ui.visual.value.trim(), duration });
+    Object.assign(scene, {
+      title, text, visual: ui.visual.value.trim(),
+      duration: Number.isFinite(duration) ? duration : 0,
+    });
     markDraft();
-    selectScene(selected);
+    listScenes();
+    if (!validScene(scene)) say(`Scene ${selected + 1} needs narration and a duration from 1 to 60 seconds.`);
   }
 
   function moveScene(step) {
-    if (hasUnsavedScene()) {
-      say("Click Update scene before reordering.");
-      return;
-    }
     const target = selected + step;
     if (!project.scenes[target]) return;
     [project.scenes[selected], project.scenes[target]] = [project.scenes[target], project.scenes[selected]];
@@ -277,11 +288,18 @@ import "./renderer.js";
   }
 
   function generatePreview() {
+    if (!project.scenes.length || scriptChanged() || !project.scenes.every(validScene)) {
+      say("Generate from the current script or fix incomplete scenes before updating the preview.");
+      return;
+    }
     stopPlayback();
     preview = { scenes: structuredClone(project.scenes), style: project.style, version: version() };
+    project.preview = preview;
+    save();
     playbackTime = 0;
     drawAt(preview, 0);
     syncButtons();
+    listScenes();
     say("Visual preview ready. Narration is added during MP4 export.");
   }
 
@@ -327,7 +345,11 @@ import "./renderer.js";
   }
 
   setField(ui["project-name"], project.name);
-  ui.script.value = project.script;
+  ui.script.value = project.scriptDraft ?? project.script;
+  ui.script.addEventListener("input", () => {
+    project.scriptDraft = ui.script.value;
+    markDraft();
+  });
   if (ui.style) ui.style.value = project.style;
   ui["project-name"]?.addEventListener("input", () => {
     project.name = ui["project-name"].value;
@@ -340,17 +362,33 @@ import "./renderer.js";
   });
   ui.split.addEventListener("click", buildFromScript);
   ui.sample?.addEventListener("click", () => {
-    ui.script.value = sampleScript;
-    buildFromScript();
+    if (recording) return;
+    stopPlayback();
+    if (personalProject) {
+      project = personalProject;
+      personalProject = null;
+      preview = project.preview ?? null;
+      ui.sample.textContent = "Try an example";
+      save();
+    } else {
+      personalProject = project;
+      project = { name: "Sample · Solar Cities", style: "midnight", script: sampleScript, scenes: splitScript(sampleScript) };
+      preview = null;
+      ui.sample.textContent = "Return to my draft";
+      setField(ui["save-status"], "Example · changes are temporary");
+    }
+    setField(ui["project-name"], project.name);
+    ui.script.value = project.scriptDraft ?? project.script;
+    ui.style.value = project.style;
+    playbackTime = 0;
+    selectScene(0);
+    if (personalProject) generatePreview();
+    else if (!preview) say("Paste your narration or continue your draft.");
   });
   ui.up?.addEventListener("click", () => moveScene(-1));
   ui.down?.addEventListener("click", () => moveScene(1));
-  ui.update.addEventListener("click", saveScene);
   for (const field of [ui["scene-title"], ui.narration, ui.visual, ui.duration]) {
-    field.addEventListener("input", () => {
-      syncButtons();
-      if (hasUnsavedScene()) say("Click Update scene to apply these edits before exporting.");
-    });
+    field.addEventListener("input", saveScene);
   }
   ui.play.addEventListener("click", togglePlayback);
   ui.render.addEventListener("click", generatePreview);
@@ -368,6 +406,7 @@ import "./renderer.js";
       return;
     }
     const existingScript = ui.script.value;
+    const draftProject = project;
     if (existingScript.trim() && !window.confirm("Replace the script input with a new AI draft? The storyboard will stay as it is.")) return;
     generateScript.disabled = true;
     say("Drafting an English script…");
@@ -378,13 +417,15 @@ import "./renderer.js";
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
-      if (ui.script.value !== existingScript) {
+      if (project !== draftProject || ui.script.value !== existingScript) {
         say("The script was edited while AI was drafting. Your edit was kept.");
         return;
       }
       ui.script.value = data.script;
+      project.scriptDraft = data.script;
+      markDraft();
       ui.script.focus();
-      say("AI draft ready. Review it before creating a storyboard.");
+      say("AI draft ready. Review it, then generate a preview.");
     } catch (error) {
       say(`Could not draft script: ${error.message}`);
     } finally {
@@ -403,8 +444,13 @@ import "./renderer.js";
   });
   if (renderer && project.scenes.length) {
     selectScene(0);
-    generatePreview();
+    if (!preview && !scriptChanged() && project.scenes.every(validScene)) generatePreview();
+    else if (preview) {
+      drawAt(preview, 0);
+      say(isCurrent() ? "Preview ready." : "Previous preview restored. Update it before exporting.");
+    }
   } else {
-    say("The preview renderer could not be loaded.");
+    selectScene(0);
+    say(renderer ? "" : "The preview renderer could not be loaded.");
   }
 })();

@@ -29,8 +29,6 @@
     <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">▶</span> Animation Studio</a>
     <label class="project-title"><span class="sr-only">Project title</span><input id="project-name" value="Untitled project" maxlength="100"></label>
     <span class="save-status" id="save-status" role="status"></span>
-    <button class="button secondary" id="render" type="button">Generate preview</button>
-    <button class="button accent" id="export-video" type="button">Export MP4</button>
   </header>
 
   <main class="workspace">
@@ -38,7 +36,7 @@
       <section class="scene-panel" aria-labelledby="scene-list-heading">
         <header class="pane-header">
           <h2 class="pane-heading" id="scene-list-heading">Storyboard</h2>
-          <button class="button text-button" id="sample" type="button">Load sample</button>
+          <button class="button text-button" id="sample" type="button">Try an example</button>
         </header>
         <div id="scenes" class="scene-list"></div>
       </section>
@@ -49,14 +47,15 @@
           <button class="button secondary" id="generate-script" type="button">Draft script with AI</button>
           <small>Send this topic to the configured AI provider.</small>
         </div>
-        <label class="pane-heading" for="script">Script</label>
-        <textarea id="script" rows="5" placeholder="Paste your narration. Use a blank line between scenes."></textarea>
-        <button class="button secondary" id="split" type="button">Create storyboard</button>
+        <label class="pane-heading" for="script">Paste your English narration</label>
+        <textarea id="script" rows="6" placeholder="One paragraph per scene."></textarea>
+        <button class="button accent" id="split" type="button">Generate preview</button>
       </section>
     </aside>
 
     <section class="center-pane" aria-labelledby="preview-heading">
-      <header class="section-header"><h1 id="preview-heading">Preview</h1><span class="format">16:9 · 720p</span></header>
+      <header class="section-header"><h1 id="preview-heading">Preview</h1><span class="format" id="preview-version">16:9 · 720p</span></header>
+      <div class="preview-empty" id="preview-empty"><strong>Your first preview starts with a script</strong><p>Paste your narration or try the example.</p></div>
       <div class="player">
         <canvas id="canvas" width="1280" height="720" aria-label="Animation preview">Your browser does not support video preview.</canvas>
         <div class="player-controls">
@@ -70,6 +69,7 @@
         <progress id="progress" max="100" value="0" aria-label="Rendering progress" hidden></progress>
         <div class="exports">
           <button class="button secondary" id="export-srt" type="button">Export subtitles</button>
+          <button class="button accent" id="export-video" type="button">Export MP4 with narration</button>
         </div>
       </footer>
       <p class="export-note">Preview is silent. MP4 includes English narration. Keep this tab open during export.</p>
@@ -85,7 +85,7 @@
       <textarea id="visual" rows="4" placeholder="Text displayed in this scene."></textarea>
       <label class="field" for="duration">Duration · seconds</label>
       <input id="duration" type="number" min="1" max="60" step="0.1">
-      <button class="button secondary update" id="update" type="button">Update scene</button>
+      <button class="button secondary update" id="render" type="button">Update preview</button>
       <div class="scene-actions">
         <button class="button text-button" id="up" type="button">Move earlier</button>
         <button class="button text-button" id="down" type="button">Move later</button>
