@@ -17,7 +17,7 @@ Open http://127.0.0.1:4173/. To use another port, set `$env:YOUTUBE_AI_PORT = '4
 ## Produce a video
 
 1. Paste an English script and select **Generate preview**. To explore first, select **Try an example**. The sample is temporary and keeps your own draft available.
-2. Select a scene and adjust its title, visual text, narration, or duration. Changes save locally as you edit. Choose a style and use the move buttons to reorder scenes.
+2. Select a scene and adjust its title, visual text, narration, or duration. Attach a local PNG, JPEG, or WebP to use it as the scene background with slow zoom and captions. Changes save locally as you edit. Choose a style and use the move buttons to reorder scenes.
 3. Select **Preview voice** to hear a scene's English narration using the same Windows voice as export. Select **Fit scene to voice** to use the natural narration length and refresh the timeline and subtitle timing. The full visual preview remains silent. Select **Update preview** after other edits.
 4. Click **Export narrated MP4** and keep the active tab open until the file downloads. Export takes roughly the running time of the video plus encoding. The MP4 has H.264 video, embedded captions, and AAC narration. Use **Export subtitles** to download a separate SRT file.
 

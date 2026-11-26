@@ -58,6 +58,11 @@ import "./renderer.js";
   const voiceButton = byId("preview-voice");
   const voiceAudio = byId("voice-audio");
   const fitNarration = byId("fit-narration");
+  const imageInput = byId("scene-image-input");
+  const imageThumb = byId("scene-image-thumb");
+  const removeImage = byId("scene-image-remove");
+  const imageStatus = byId("scene-image-status");
+  let imageImport = null;
 
   const renderer = window.VideoRenderer;
   const total = (scenes) => scenes.reduce((seconds, scene) => seconds + scene.duration, 0);
@@ -132,6 +137,8 @@ import "./renderer.js";
 
   function syncButtons() {
     const current = isCurrent();
+    imageInput.disabled = recording || !project.scenes[selected];
+    removeImage.disabled = recording;
     ui.play.disabled = !preview || recording;
     ui.split.disabled = recording || !ui.script.value.trim();
     ui.render.disabled = recording || !project.scenes.length || scriptChanged() || current ||
@@ -175,10 +182,13 @@ import "./renderer.js";
   }
 
   function selectScene(index) {
+    imageImport = null;
+    imageInput.value = "";
     clearVoice();
     stopPlayback();
     selected = index;
     const scene = project.scenes[selected];
+    showSceneImage(scene);
     if (!scene) {
       for (const field of [ui["scene-number"], ui["scene-title"], ui.narration, ui.visual, ui.duration]) setField(field, "");
       listScenes();
@@ -193,6 +203,55 @@ import "./renderer.js";
     listScenes();
     syncButtons();
     drawSelected();
+  }
+
+  function showSceneImage(scene) {
+    imageThumb.hidden = !scene?.image;
+    removeImage.hidden = !scene?.image;
+    if (scene?.image) imageThumb.src = scene.image;
+    else imageThumb.removeAttribute("src");
+    imageStatus.textContent = scene?.image ? "Image attached to this scene." : "PNG, JPEG, or WebP. Up to 12 MB per file.";
+  }
+
+  async function importSceneImage() {
+    const file = imageInput.files[0];
+    imageInput.value = "";
+    const scene = project.scenes[selected];
+    if (!file || !scene || recording) return;
+    const token = {};
+    imageImport = token;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 12 * 1024 * 1024) {
+      imageStatus.textContent = "Choose a PNG, JPEG, or WebP under 12 MB.";
+      return;
+    }
+    imageStatus.textContent = "Preparing image…";
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(file);
+      if (imageImport !== token || scene !== project.scenes[selected] || recording) return;
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 1280 / bitmap.width, 720 / bitmap.height);
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext("2d", { alpha: false });
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      let image = canvas.toDataURL("image/jpeg", 0.8);
+      if (image.length > 260_000) image = canvas.toDataURL("image/jpeg", 0.62);
+      const otherImages = project.scenes.reduce((sum, item) => sum + (item === scene ? 0 : item.image?.length ?? 0), 0);
+      if (image.length + otherImages > 1_200_000) {
+        imageStatus.textContent = "This project reached its local image limit. Use a smaller image or remove another.";
+        return;
+      }
+      scene.image = image;
+      showSceneImage(scene);
+      markDraft();
+      listScenes();
+    } catch {
+      if (imageImport === token) imageStatus.textContent = "Could not open this image. Try a different file.";
+    } finally {
+      bitmap?.close();
+      if (imageImport === token) imageImport = null;
+    }
   }
 
   function markDraft() {
@@ -454,6 +513,16 @@ import "./renderer.js";
   }
   ui.play.addEventListener("click", togglePlayback);
   ui.render.addEventListener("click", generatePreview);
+  imageInput.addEventListener("change", importSceneImage);
+  removeImage.addEventListener("click", () => {
+    const scene = project.scenes[selected];
+    if (!scene || recording) return;
+    imageImport = null;
+    delete scene.image;
+    showSceneImage(scene);
+    markDraft();
+    listScenes();
+  });
   voiceButton.addEventListener("click", previewVoice);
   fitNarration.addEventListener("click", () => {
     if (!voiceDuration || voiceDuration > 60 || fitNarration.disabled) return;

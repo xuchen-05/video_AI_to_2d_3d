@@ -33,7 +33,31 @@
     });
   }
 
+  const images = new Map();
+  const drawRevisions = new WeakMap();
+
+  function loadPicture(source) {
+    if (images.has(source)) return images.get(source);
+    const picture = new Image();
+    const entry = { picture, ready: false, readyPromise: null };
+    picture.src = source;
+    entry.readyPromise = picture.decode().then(() => { entry.ready = true; });
+    // Preview handles failed decoding separately. Export awaits the same promise.
+    entry.readyPromise.catch(() => {});
+    if (images.size >= 60) images.delete(images.keys().next().value);
+    images.set(source, entry);
+    return entry;
+  }
+
   function draw(canvas, scene, fraction = 0, style = 'midnight') {
+    const revision = {};
+    drawRevisions.set(canvas, revision);
+    const entry = scene?.image ? loadPicture(scene.image) : null;
+    if (entry && !entry.ready) {
+      entry.readyPromise.then(() => {
+        if (drawRevisions.get(canvas) === revision) draw(canvas, scene, fraction, style);
+      }).catch(() => {});
+    }
     const context = canvas.getContext('2d');
     const [base, secondary, accent, foreground] = palettes[String(style).toLowerCase()] || palettes.midnight;
     context.save();
@@ -45,6 +69,13 @@
     context.fillStyle = background;
     context.fillRect(0, 0, 1280, 720);
 
+    if (entry?.ready) {
+      const picture = entry.picture;
+      const scale = Math.max(1280 / picture.naturalWidth, 720 / picture.naturalHeight) * (1 + progress * 0.05);
+      const width = picture.naturalWidth * scale;
+      const height = picture.naturalHeight * scale;
+      context.drawImage(picture, (1280 - width) / 2, (720 - height) / 2, width, height);
+    } else {
     context.fillStyle = '#ffffff18';
     for (let y = 36; y < 700; y += 30) {
       for (let x = 36; x < 1260; x += 30) context.fillRect(x, y, 2, 2);
@@ -76,6 +107,7 @@
     wrappedText(context, scene?.visual || scene?.title || 'Your next story', 645, 3).forEach((line, index) => {
       context.fillText(line, 76, 278 + index * 76);
     });
+    }
 
     const caption = scene?.narration || scene?.text;
     if (caption) {
@@ -102,6 +134,12 @@
       .find((candidate) => MediaRecorder.isTypeSupported(candidate));
     if (!mimeType) throw new Error('This browser has no supported WebM video encoder.');
     if (!scenes.length) throw new Error('Add at least one scene before exporting.');
+    try {
+      await Promise.all(scenes.filter((scene) => scene.image).map((scene) => loadPicture(scene.image).readyPromise));
+    } catch {
+      throw new Error('A scene image could not be loaded. Replace it and update the preview.');
+    }
+    if (document.hidden) throw new Error('Bring this tab to the foreground before exporting.');
 
     let total = 0;
     const timeline = scenes.map((scene) => {
