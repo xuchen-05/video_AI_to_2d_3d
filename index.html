@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>YouTube Animation Studio</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">▶</span> Animation Studio</a>
+    <label class="project-title"><span class="sr-only">Project title</span><input id="project-name" value="Untitled project" maxlength="100"></label>
+    <span class="save-status" id="save-status" role="status"></span>
+    <button class="button accent" id="render" type="button">Generate preview</button>
+  </header>
+
+  <main class="workspace">
+    <aside class="pane left-pane" aria-label="Script and scenes">
+      <section class="script-panel">
+        <label class="pane-heading" for="script">Script</label>
+        <textarea id="script" rows="5" placeholder="Paste your narration. Use a blank line between scenes."></textarea>
+        <label class="field" for="style">Visual style</label>
+        <select id="style"><option value="midnight">Midnight</option><option value="peach">Peach</option><option value="paper">Paper</option></select>
+        <button class="button secondary" id="split" type="button">Create storyboard</button>
+        <button class="button text-button" id="sample" type="button">Load sample</button>
+      </section>
+      <section class="scene-panel" aria-labelledby="scene-list-heading">
+        <h2 class="pane-heading" id="scene-list-heading">Storyboard</h2>
+        <div id="scenes" class="scene-list"></div>
+      </section>
+    </aside>
+
+    <section class="center-pane" aria-labelledby="preview-heading">
+      <header class="section-header"><h1 id="preview-heading">Preview</h1><span class="metadata">16:9</span></header>
+      <div class="player">
+        <canvas id="canvas" width="1280" height="720" aria-label="Animation preview">Your browser does not support video preview.</canvas>
+        <div class="player-controls">
+          <button class="button secondary" id="play" type="button">Play</button>
+          <label class="seek-control"><span class="sr-only">Playback position</span><input id="timeline" type="range" min="0" max="100" step="0.1" value="0"></label>
+          <output class="metadata time" id="time">0:00</output>
+        </div>
+      </div>
+      <footer class="project-footer">
+        <p id="status" role="status" aria-live="polite"></p>
+        <progress id="progress" max="100" value="0" aria-label="Rendering progress" hidden></progress>
+        <div class="exports">
+          <button class="button secondary" id="export-srt" type="button">Export subtitles</button>
+          <button class="button accent" id="export-video" type="button">Export video</button>
+        </div>
+      </footer>
+    </section>
+
+    <aside class="pane right-pane" aria-labelledby="scene-number">
+      <h2 class="pane-heading" id="scene-number">Scene editor</h2>
+      <label class="field" for="scene-title">Title</label>
+      <input id="scene-title" maxlength="100" placeholder="Scene title">
+      <label class="field" for="narration">Narration</label>
+      <textarea id="narration" rows="5" placeholder="Select a scene to edit its narration."></textarea>
+      <label class="field" for="visual">Visual direction</label>
+      <textarea id="visual" rows="4" placeholder="Describe the scene."></textarea>
+      <label class="field" for="duration">Duration (seconds)</label>
+      <input id="duration" type="number" min="1" max="60" step="0.1">
+      <button class="button secondary update" id="update" type="button">Update scene</button>
+      <div class="scene-actions">
+        <button class="button text-button" id="up" type="button">Move earlier</button>
+        <button class="button text-button" id="down" type="button">Move later</button>
+      </div>
+    </aside>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
